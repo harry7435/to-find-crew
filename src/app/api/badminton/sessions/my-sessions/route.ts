@@ -66,16 +66,21 @@ export async function GET() {
     }
 
     // 참가자 수 계산 + 내 역할(생성자/운영진/참가자) 표시
-    const sessionsWithCounts = sessions.map((session) => ({
-      ...session,
-      participant_count: (session.session_participants?.length || 0) + (session.guest_participants?.length || 0),
-      role:
+    // 접근 코드(참가 초대용 비밀)는 내가 만들었거나 운영진인 세션에만 남긴다.
+    const sessionsWithCounts = sessions.map(({ access_code, ...session }) => {
+      const role =
         session.creator_id === user.id
           ? 'creator'
           : organizerSessionIds.includes(session.id)
             ? 'organizer'
-            : 'participant',
-    }));
+            : 'participant';
+      return {
+        ...session,
+        ...(role === 'participant' ? {} : { access_code }),
+        participant_count: (session.session_participants?.length || 0) + (session.guest_participants?.length || 0),
+        role,
+      };
+    });
 
     return NextResponse.json({
       sessions: sessionsWithCounts,

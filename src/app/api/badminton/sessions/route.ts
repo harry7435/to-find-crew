@@ -158,7 +158,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to fetch sessions' }, { status: 500 });
     }
 
-    return NextResponse.json({ sessions });
+    // 로그인 없이 호출할 수 있는 목록이라 접근 코드(참가 초대용 비밀)는 내려주지 않는다.
+    const sessionsWithoutCode = (sessions ?? []).map((session) =>
+      Object.fromEntries(Object.entries(session).filter(([key]) => key !== 'access_code')),
+    );
+
+    return NextResponse.json({ sessions: sessionsWithoutCode });
   } catch (error) {
     console.error('Sessions fetch error:', error);
     reportError('[api] GET /api/badminton/sessions: Internal server error', error, {

@@ -84,9 +84,20 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       // 팀 정보는 선택사항이므로 에러가 나도 세션 정보는 반환
     }
 
+    // 접근 코드는 참가 초대용 비밀이라 운영진에게만 내려준다. 공유 링크(세션 id)만 아는 관전자가
+    // 응답에서 코드를 꺼내 초대 없이 참가하지 못하게 한다. 운영진 판단은 위에서 함께 조회한 목록으로 한다.
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    const isOrganizer =
+      !!user &&
+      (session.creator_id === user.id ||
+        (session.session_organizers ?? []).some((o: { user_id: string }) => o.user_id === user.id));
+    const { access_code, ...sessionWithoutCode } = session;
+
     return NextResponse.json({
       session: {
-        ...session,
+        ...(isOrganizer ? { ...sessionWithoutCode, access_code } : sessionWithoutCode),
         teams: teams || [],
       },
     });
