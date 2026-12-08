@@ -90,7 +90,6 @@ test.describe('모바일 하단 탭', () => {
   test('직접 선택 중인 선수가 탭을 오가도 유지된다', async ({ page }) => {
     await registerPlayers(page, ['가', '나', '다', '라']);
     await page.getByRole('tab', { name: /^팀뽑기/ }).click();
-    await page.getByRole('button', { name: '직접 선택' }).click();
     // 선수 카드 버튼 이름에는 성별 아이콘·게임수가 섞여 있어, 보이는 카드(트로피 아이콘 포함)를 순서로 고른다
     const picker = page.locator('div.rounded-xl.border').filter({ hasText: '활성 선수 선택' });
     const cards = picker.locator('button:has(svg.lucide-trophy):visible');
@@ -196,7 +195,6 @@ test.describe('게임중 선수를 다음 대기열에', () => {
   // 직접 선택에서 게임중 1명 + 쉬는 3명을 골라 확정한다
   async function enqueueOnePlayingThreeActive(page: Page, testInfo: TestInfo) {
     await gotoTab(page, testInfo, '팀뽑기');
-    await page.getByRole('button', { name: '직접 선택' }).click();
     const picker = page.locator('div.rounded-xl.border').filter({ hasText: '활성 선수 선택' });
     const playingGroup = picker.getByRole('group', { name: '게임중 — 끝나면 바로 다음 게임' });
     // 전제: 토글이 꺼져 있으면 게임중 묶음이 없다
@@ -269,7 +267,6 @@ test.describe('게임중 선수를 다음 대기열에', () => {
     await setupOneCourtPlaying(page, testInfo);
     await enqueueOnePlayingThreeActive(page, testInfo);
     await gotoTab(page, testInfo, '팀뽑기');
-    await page.getByRole('button', { name: '직접 선택' }).click();
     const picker = page.locator('div.rounded-xl.border').filter({ hasText: '활성 선수 선택' });
     await picker.getByRole('checkbox', { name: '게임중인 선수 포함' }).check();
     const playingGroup = picker.getByRole('group', { name: '게임중 — 끝나면 바로 다음 게임' });
@@ -282,4 +279,121 @@ test.describe('게임중 선수를 다음 대기열에', () => {
     await picker.getByRole('checkbox', { name: '게임중인 선수 포함' }).uncheck();
     await expect(page.getByText('0/4 선택')).toBeVisible();
   });
+});
+
+test.describe('팀 뽑기: 선택 목록 + 랜덤 채우기', () => {
+  const NAMES = ['Ann', 'Bob', 'Cat', 'Dan', 'Eve', 'Fay'];
+  const HINT = '선수를 탭한 뒤 다른 선수를 탭하면 자리가 바뀝니다';
+
+  // 완성된 4명 미리보기(TeamCourtBox) 영역
+  const resultArea = (page: Page) =>
+    page.getByText(HINT).filter({ visible: true }).locator('xpath=preceding-sibling::*[1]');
+  const namesIn = async (page: Page, names: string[]) => {
+    const found: string[] = [];
+    for (const n of names) if ((await resultArea(page).getByText(n, { exact: true }).count()) > 0) found.push(n);
+    return found;
+  };
+  const pickerCard = (page: Page) => page.locator('div.rounded-xl.border').filter({ hasText: '활성 선수 선택' });
+  const cardOf = (page: Page, name: string) =>
+    pickerCard(page)
+      .locator('button:has(svg.lucide-trophy):visible')
+      .filter({ has: page.getByText(name, { exact: true }) });
+
+  test('처음부터 선택 목록이 보이고, 체크한 2명을 고정한 채 랜덤으로 채운다', async ({ page }, testInfo) => {
+    await registerPlayers(page, NAMES);
+    await gotoTab(page, testInfo, '팀뽑기');
+    // 두 버튼 랜딩 화면이 아니라 곧바로 목록이다
+    await expect(page.getByRole('button', { name: '직접 선택' })).toHaveCount(0);
+    await expect(page.getByText('0/4 선택')).toBeVisible();
+    await cardOf(page, 'Ann').click();
+    await cardOf(page, 'Bob').click();
+    await expect(page.getByText('2/4 선택')).toBeVisible();
+    await page.getByRole('button', { name: '랜덤 뽑기 🎲' }).click();
+    // 결과 화면 전제: 목록은 사라지고 4명 미리보기
+    await expect(page.getByText(HINT).filter({ visible: true })).toBeVisible();
+    await expect(page.getByText('2/4 선택')).toHaveCount(0);
+    // 나머지 4명 중 2명이 무작위라 한 번으로는 우연히 통과할 수 있어 여러 번 다시 뽑는다
+    const others = new Set<string>();
+    for (let i = 0; i < 8; i++) {
+      const found = await namesIn(page, NAMES);
+      expect(found).toHaveLength(4);
+      expect(found).toContain('Ann');
+      expect(found).toContain('Bob');
+      found.filter((n) => n !== 'Ann' && n !== 'Bob').forEach((n) => others.add(n));
+      await page.getByRole('button', { name: '다시 뽑기' }).click();
+    }
+    // 고정이 아닌 자리는 실제로 바뀐다(고정 2명 외에 3명 이상이 등장)
+    expect(others.size).toBeGreaterThan(2);
+  });
+
+  test('4명을 직접 고르면 랜덤 버튼이 꺼진다', async ({ page }, testInfo) => {
+    await registerPlayers(page, NAMES);
+    await gotoTab(page, testInfo, '팀뽑기');
+    await expect(page.getByRole('button', { name: '랜덤 뽑기 🎲' })).toBeEnabled();
+    for (const n of ['Ann', 'Bob', 'Cat', 'Dan']) await cardOf(page, n).click();
+    await expect(page.getByRole('button', { name: '랜덤 뽑기 🎲' })).toBeDisabled();
+  });
+
+  test('"게임중인 선수 포함"을 켜야 게임중 선수가 랜덤 후보에 들어간다', async ({ page }, testInfo) => {
+    await registerPlayers(page, NAMES.slice(0, 5));
+    await gotoTab(page, testInfo, '코트');
+    await addCourt(page);
+    await gotoTab(page, testInfo, '팀뽑기');
+    await page.getByRole('button', { name: '랜덤 뽑기 🎲' }).click();
+    const playing = await namesIn(page, NAMES);
+    expect(playing).toHaveLength(4);
+    await page.getByRole('button', { name: '확정' }).filter({ visible: true }).first().click();
+    await gotoTab(page, testInfo, '대기');
+    await page
+      .getByRole('button', { name: /코트 1/ })
+      .filter({ visible: true })
+      .first()
+      .click();
+    await expect(page.getByText('코트 1에서 게임을 시작했어요')).toBeVisible();
+
+    await gotoTab(page, testInfo, '팀뽑기');
+    // 전제: 쉬는 선수는 1명뿐이라 그것만으로는 랜덤이 안 된다
+    await expect(page.getByText('(현재: 1명)')).toBeVisible();
+    await page.getByRole('button', { name: '랜덤 뽑기 🎲' }).click();
+    await expect(page.getByText('최소 4명의 선수가 필요합니다')).toBeVisible();
+    await expect(page.getByText(HINT).filter({ visible: true })).toHaveCount(0);
+
+    await pickerCard(page).getByRole('checkbox', { name: '게임중인 선수 포함' }).check();
+    await page.getByRole('button', { name: '랜덤 뽑기 🎲' }).click();
+    await expect(page.getByText(HINT).filter({ visible: true })).toBeVisible();
+    const found = await namesIn(page, NAMES);
+    expect(found).toHaveLength(4);
+    // 5명 중 4명이라 게임중이던 4명 중 최소 3명이 포함된다
+    expect(found.filter((n) => playing.includes(n)).length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+test('참석자 선택 모달은 검색으로 목록이 줄어도 크기가 변하지 않는다', async ({ page }, testInfo) => {
+  await registerPlayers(page, ['Ann', 'Bob', 'Cat', 'Dan', 'Eve', 'Fay', 'Gus', 'Hal']);
+  await gotoTab(page, testInfo, '인원');
+  await page.getByRole('button', { name: '오늘 참석자 선택' }).filter({ visible: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  const rows = dialog.locator('button:has(input[type="checkbox"])');
+  await expect(rows).toHaveCount(8);
+  // 열릴 때 확대 애니메이션이 끝나 크기가 안정된 뒤에 잰다
+  let last = -1;
+  await expect
+    .poll(async () => {
+      const h = (await dialog.boundingBox())!.height;
+      const stable = h === last;
+      last = h;
+      return stable;
+    })
+    .toBe(true);
+  const before = await dialog.boundingBox();
+  await dialog.getByPlaceholder('이름 검색').fill('Ann');
+  // 전제: 실제로 목록이 줄었다
+  await expect(rows).toHaveCount(1);
+  const after = await dialog.boundingBox();
+  expect(after!.height).toBe(before!.height);
+  expect(after!.y).toBe(before!.y);
+  await dialog.getByPlaceholder('이름 검색').fill('zzz');
+  await expect(dialog.getByText('검색 결과가 없습니다')).toBeVisible();
+  expect((await dialog.boundingBox())!.height).toBe(before!.height);
 });

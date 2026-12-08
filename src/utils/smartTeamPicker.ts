@@ -170,29 +170,32 @@ export function smartTeamPicker(
   };
 }
 
-// 단순 랜덤 매칭 (4명 뽑기)
-export function randomTeamPicker(players: Player[]): [Player, Player, Player, Player] {
-  const activePlayers = players.filter((p) => p.status === 'active');
-  const pinnedPlayers = activePlayers.filter((p) => p.pinned === true);
-  const unpinnedPlayers = activePlayers.filter((p) => !p.pinned);
+/**
+ * 팀 뽑기에서 고를 수 있는 선수. 쉬는(active) 선수 + (includePlaying이면) 아직 대기 게임에 없는 게임중 선수.
+ * 직접 선택 목록과 랜덤 채우기가 같은 기준을 쓰도록 한 곳에 둔다.
+ */
+export function getPickCandidates(players: Player[], includePlaying: boolean, queuedPlayerIds: Set<string>): Player[] {
+  return players.filter(
+    (p) => p.status === 'active' || (includePlaying && p.status === 'playing' && !queuedPlayerIds.has(p.id)),
+  );
+}
 
-  // 필수 포함 선수가 4명을 초과하면 에러
-  if (pinnedPlayers.length > 4) {
+/**
+ * fixed(필수 포함)는 그대로 넣고 남은 자리를 candidates에서 무작위로 채워 4명을 돌려준다. 자리 순서도 섞는다.
+ * fixed가 0명이면 완전 랜덤, 4명이면 채울 게 없다. 조건을 못 맞추면 Error를 던진다.
+ */
+export function fillRandomTeam(candidates: Player[], fixed: Player[]): [Player, Player, Player, Player] {
+  if (fixed.length > 4) {
     throw new Error('필수 포함 선수는 최대 4명까지 가능합니다');
   }
-
-  // 전체 활성 선수가 4명 미만이면 에러
-  if (activePlayers.length < 4) {
-    throw new Error('최소 4명의 활성 선수가 필요합니다');
+  if (candidates.length < 4) {
+    throw new Error('최소 4명의 선수가 필요합니다');
   }
-
-  // 필수 포함 선수를 먼저 배치하고, 부족한 인원은 일반 선수에서 랜덤 선택
-  const neededCount = 4 - pinnedPlayers.length;
-  const shuffledUnpinned = shuffleArray(unpinnedPlayers);
-  const selectedPlayers = [...pinnedPlayers, ...shuffledUnpinned.slice(0, neededCount)];
-
-  // 최종 4명을 다시 셔플
-  const finalShuffle = shuffleArray(selectedPlayers);
-
-  return [finalShuffle[0], finalShuffle[1], finalShuffle[2], finalShuffle[3]] as [Player, Player, Player, Player];
+  const fixedIds = new Set(fixed.map((p) => p.id));
+  const rest = shuffleArray(candidates.filter((p) => !fixedIds.has(p.id)));
+  const team = shuffleArray([...fixed, ...rest.slice(0, 4 - fixed.length)]);
+  if (team.length < 4) {
+    throw new Error('최소 4명의 선수가 필요합니다');
+  }
+  return [team[0], team[1], team[2], team[3]];
 }

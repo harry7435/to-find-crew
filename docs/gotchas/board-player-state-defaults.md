@@ -23,7 +23,7 @@ purpose.
 
 - **`PlayerList` empty state:** when the "참석" filter is empty but absent players exist, it shows
   "신청자 N명이 있어요…" with a [참석자 선택] button that opens the attendance picker.
-- **`TeamPicker`:** when fewer than 4 players are active and some are absent, it shows
+- **`CustomTeamPicker` (팀 뽑기 tab):** when fewer than 4 players are pickable and some are absent, it shows
   "미참석 N명 중 참석자 선택".
 
 ## Before changing any default

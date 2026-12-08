@@ -5,11 +5,20 @@
   parent's desktop header action-button group and a child's own mobile-only button row — keep it as a
   controlled prop pair on the child (`value` + `onValueChange`), with the actual `useState` living in
   the parent, rather than as child-local state. This is a repeated pattern, not a one-off:
-  `selectedPlayers`, `isCustomPicking`, and `isEditingSelection` (named `isEditingCustomPick` in
-  `OrganizerBoard.tsx`/`game-manager/page.tsx`) all follow it. Example: `CustomTeamPicker`'s
-  `isEditingSelection`/`onEditingSelectionChange` props exist so the "다시 선택" button can render
-  both in `OrganizerBoard`'s desktop header (the `isCustomPicking` branch next to `TabsList`) and in
-  `CustomTeamPicker`'s own mobile-only button row (the bottom `md:hidden` block) and stay in sync.
+  `selectedPlayers`, `isEditingSelection` (named `isEditingCustomPick` in
+  `OrganizerBoard.tsx`/`game-manager/page.tsx`), and `includePlaying` all follow it — the state lives in
+  `useTeamPickSelection` (called by the parent) and both button locations render the same
+  `TeamPickActions` group (확정 / 랜덤 뽑기·다시 뽑기 / 다시 선택 / 취소): the parent's desktop header
+  next to `TabsList`, and `CustomTeamPicker`'s own mobile-only row (the bottom `md:hidden` block).
+  `includePlaying` was lifted because the header's 랜덤 뽑기 needs the same candidate set the list
+  shows (`getPickCandidates`).
+- **Team pick = one selection, random only fills it.** The 팀 뽑기 tab opens straight on the
+  `CustomTeamPicker` list. Checked players (plus eligible pool-`pinned` players) are must-include;
+  랜덤 뽑기 fills the remaining slots via `fillRandomTeam`. A random result is just a full
+  `selectedPlayers`; `randomFixedIds` remembers who was fixed so 다시 뽑기 rerolls only the other
+  slots, and any change to *who* is selected clears it (a TeamCourtBox position swap does not). An
+  effect in the hook drops selected players who stop being candidates, so callers only need
+  `dropPlayers`/`reset` for immediate feedback, not for correctness.
   Don't "simplify" these back to local `useState` in the child without checking whether a parent call
   site depends on the same value.
 - **`boundedOnDesktop` (`CustomTeamPicker.tsx`) is a related but distinct convention — layout-budget
@@ -26,7 +35,7 @@
   *gender* (`getGenderColor()`: `text-blue-600` = male, `text-pink-600` = female), never team side.
   Team side (A = left / B = right) is encoded only via background wash (`bg-blue-50` vs `bg-violet-50`
   on the side container) and border color (`border-blue-200` vs `border-violet-200` on each chip),
-  never via text color. All consumers (`CourtManager`, `GameQueue`, `GameHistory`, `TeamPicker`,
+  never via text color. All consumers (`CourtManager`, `GameQueue`, `GameHistory`,
   `CustomTeamPicker`, `SpectatorBoard`) render through this single component, so changing its color
   logic changes all of them at once — check both channels stay independent before "simplifying."
 - **`waiting_since`/`waitingSince` must not be touched by the queue round-trip — neither

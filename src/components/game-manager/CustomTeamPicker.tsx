@@ -8,6 +8,7 @@ import { Star, Check, Clock, Trophy } from 'lucide-react';
 import { formatElapsed } from '@/utils/formatElapsed';
 import { useTicker } from '@/hooks/useTicker';
 import TeamCourtBox from '@/components/game-manager/TeamCourtBox';
+import TeamPickActions from '@/components/game-manager/TeamPickActions';
 
 type SortOption = 'wait' | 'name' | 'game';
 
@@ -18,6 +19,15 @@ interface CustomTeamPickerProps {
   onSelectedPlayersChange: (players: Player[]) => void;
   onConfirm: () => void;
   onCancel: () => void;
+  /** 랜덤 뽑기 — 체크한 선수는 고정하고 남은 자리를 채운다. 버튼은 PC 헤더(부모)와 모바일 하단 둘 다에 있다. */
+  onRandomPick: () => void;
+  isRandomResult: boolean;
+  randomDisabled: boolean;
+  /** "게임중인 선수 포함" 체크 상태. 랜덤 후보도 같은 기준을 써야 해서 부모가 소유한다. */
+  includePlaying: boolean;
+  onIncludePlayingChange: (value: boolean) => void;
+  /** 쉬는 선수가 4명 미만일 때 참석자 선택 피커를 연다. 없으면 버튼을 숨긴다. */
+  onOpenAttendancePicker?: () => void;
   /** 4명 선택 완료 후 다시 목록으로 돌아가 일부만 바꿀 수 있게 하는 상태.
    *  헤더(PC/태블릿) · 모바일 버튼 둘 다에서 같은 버튼을 노출해야 해서 부모가 소유한다. */
   isEditingSelection: boolean;
@@ -74,6 +84,12 @@ export default function CustomTeamPicker({
   onSelectedPlayersChange,
   onConfirm,
   onCancel,
+  onRandomPick,
+  isRandomResult,
+  randomDisabled,
+  includePlaying,
+  onIncludePlayingChange,
+  onOpenAttendancePicker,
   isEditingSelection,
   onEditingSelectionChange,
   boundedOnDesktop = false,
@@ -82,7 +98,6 @@ export default function CustomTeamPicker({
 }: CustomTeamPickerProps) {
   const now = useTicker();
   const [sort, setSort] = useState<SortOption>('wait');
-  const [includePlaying, setIncludePlaying] = useState(false);
 
   const sortPlayers = (list: Player[]) =>
     [...list].sort((a, b) => {
@@ -104,15 +119,6 @@ export default function CustomTeamPicker({
   const playingPlayers = includePlaying
     ? sortPlayers(players.filter((p) => p.status === 'playing' && !queuedPlayerIds.has(p.id)))
     : [];
-
-  const handleIncludePlayingChange = (checked: boolean) => {
-    setIncludePlaying(checked);
-    // 끄면 이미 고른 게임중 선수가 보이지 않는 채로 확정되지 않도록 선택에서 뺀다
-    if (!checked) {
-      const next = selectedPlayers.filter((p) => p.status !== 'playing');
-      if (next.length !== selectedPlayers.length) onSelectedPlayersChange(next);
-    }
-  };
 
   const handleTogglePlayer = (player: Player) => {
     const isSelected = selectedPlayers.find((p) => p.id === player.id);
@@ -177,6 +183,8 @@ export default function CustomTeamPicker({
     );
   };
 
+  const eligibleCount = activePlayers.length + playingPlayers.length;
+  const absentCount = players.filter((p) => !p.attending).length;
   const isComplete = selectedPlayers.length === 4;
   const showList = !isComplete || isEditingSelection;
   const b = boundedOnDesktop;
@@ -212,7 +220,7 @@ export default function CustomTeamPicker({
                 <input
                   type="checkbox"
                   checked={includePlaying}
-                  onChange={(e) => handleIncludePlayingChange(e.target.checked)}
+                  onChange={(e) => onIncludePlayingChange(e.target.checked)}
                   className="h-3.5 w-3.5"
                 />
                 게임중인 선수 포함
@@ -242,9 +250,17 @@ export default function CustomTeamPicker({
           <div
             className={`px-4 pb-3 max-h-[55vh] overflow-y-auto scroll-fade ${b ? 'board-fit:max-h-none md:flex-1 md:min-h-0' : ''}`}
           >
-            {activePlayers.length === 0 && playingPlayers.length === 0 ? (
-              <p className="text-sm text-gray-500 text-center py-4">활성 선수가 없습니다</p>
-            ) : (
+            {eligibleCount < 4 && (
+              <div className="flex flex-col items-center gap-2 py-3 text-center">
+                <p className="text-sm text-gray-500">최소 4명의 활성 선수가 필요합니다 (현재: {eligibleCount}명)</p>
+                {onOpenAttendancePicker && absentCount > 0 && (
+                  <Button variant="secondary" size="sm" onClick={onOpenAttendancePicker}>
+                    미참석 {absentCount}명 중 참석자 선택
+                  </Button>
+                )}
+              </div>
+            )}
+            {eligibleCount > 0 && (
               <div className="flex flex-col gap-3">
                 {activePlayers.length > 0 && (
                   <div
@@ -270,25 +286,19 @@ export default function CustomTeamPicker({
       )}
 
       {/* Action Buttons (모바일 전용 — PC/태블릿은 카드 헤더에 표시) */}
-      <div className="flex gap-2 justify-center md:hidden">
-        <Button onClick={onConfirm} size="lg" disabled={!isComplete || isSubmitting} className="flex-1">
-          {isSubmitting ? '대기열에 넣는 중…' : '확정'}
-        </Button>
-        {isComplete && !isEditingSelection && (
-          <Button
-            variant="outline"
-            size="lg"
-            onClick={() => onEditingSelectionChange(true)}
-            className="flex-1"
-            disabled={isSubmitting}
-          >
-            다시 선택
-          </Button>
-        )}
-        <Button onClick={onCancel} variant="outline" size="lg" className="flex-1" disabled={isSubmitting}>
-          취소
-        </Button>
-      </div>
+      <TeamPickActions
+        size="lg"
+        className="grid grid-cols-2 gap-2 md:hidden"
+        isComplete={isComplete}
+        isEditingSelection={isEditingSelection}
+        isRandomResult={isRandomResult}
+        randomDisabled={randomDisabled}
+        isSubmitting={isSubmitting}
+        onConfirm={onConfirm}
+        onRandomPick={onRandomPick}
+        onEditSelection={() => onEditingSelectionChange(true)}
+        onCancel={onCancel}
+      />
     </div>
   );
 }
