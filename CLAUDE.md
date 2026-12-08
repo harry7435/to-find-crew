@@ -130,6 +130,13 @@
   arrival highlight — by calling the page's tab setter directly, because `MobileTabBar` scrolls to top
   only on *manual* tab changes and a programmatic switch must not cancel the highlight's scroll.
 
+- **The spectator board locks to viewport height only on tall screens (`board-fit` variant in
+  `globals.css`: `md` *and* `min-height: 50rem`).** Below that (zoomed-in or short laptop/tablet
+  screens) `/badminton/[id]`'s wrapper drops the fixed height and the page scrolls as one, because a
+  locked layout left each card with a one- or two-row inner scroll area. The organizer board still
+  locks at plain `md`. Size-capping classes that only make sense while locked (e.g. the queue card's
+  `max-h-[45%]`) must use `board-fit:`, not `md:`.
+
 ## Legal Pages (`/terms`, `/privacy`)
 
 - Hand-written documents that must be updated in the same change whenever a schema change or a

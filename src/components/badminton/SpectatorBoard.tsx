@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, type ReactNode } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -19,6 +19,8 @@ interface SpectatorBoardProps {
   sessionId: string;
   /** 로그인 사용자가 이 모임의 참가자일 때 그 session_participants.id. 알림 받기에서 본인 이름을 고정하는 데 쓴다. */
   myParticipantId?: string | null;
+  /** 제목 줄 오른쪽에 덧붙일 요소 (운영진의 "게임 관리로 돌아가기" 등) */
+  headerExtra?: ReactNode;
 }
 
 const UNKNOWN_PLAYER: Player = { id: 'unknown', name: '알 수 없음', status: 'active' };
@@ -72,19 +74,20 @@ function getStatusBadge(player: Player, waitingElapsed?: string | null) {
     default:
       return (
         <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-xs">
-          대기 중
-          {waitingElapsed && (
+          {waitingElapsed ? (
             <>
-              <Clock className="h-3 w-3 ml-1.5 mr-0.5" />
-              {waitingElapsed}
+              <Clock className="h-3 w-3 mr-0.5" />
+              대기 {waitingElapsed}
             </>
+          ) : (
+            '대기 중'
           )}
         </Badge>
       );
   }
 }
 
-export default function SpectatorBoard({ sessionId, myParticipantId = null }: SpectatorBoardProps) {
+export default function SpectatorBoard({ sessionId, myParticipantId = null, headerExtra }: SpectatorBoardProps) {
   const { players, courts, queue, games, isLoading } = useBoardSpectator(sessionId);
   const now = useTicker();
   // 게임중이면서 대기 게임에도 든 선수 — 저장 상태는 playing이라 별도 배지로 보여준다(읽기 전용)
@@ -166,8 +169,21 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
 
   return (
     <div className="flex flex-col gap-3 md:h-full md:overflow-hidden">
+      {/* 제목 · 알림 · 게임 기록을 한 줄에 둬서 보드가 쓸 세로 공간을 아낀다 */}
+      <div className="shrink-0 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h2 className="text-lg font-semibold mr-1">실시간 현황판</h2>
+        <PushOptIn sessionId={sessionId} players={players} myParticipantId={myParticipantId} />
+        <div className="ml-auto flex items-center gap-1">
+          {headerExtra}
+          <Button size="sm" variant="ghost" onClick={() => setIsMoreSheetOpen(true)}>
+            <History className="h-4 w-4 mr-1" />
+            게임 기록 · 통계
+          </Button>
+        </div>
+      </div>
+
       {showRoleHint && (
-        <div className="shrink-0 flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
+        <div className="shrink-0 flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-sm text-blue-900">
           <p className="flex-1">게임 배정은 운영진이 해요. 내 이름이 코트나 대기열에 뜨면 준비하세요.</p>
           <button
             type="button"
@@ -180,18 +196,10 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
         </div>
       )}
 
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
-        <PushOptIn sessionId={sessionId} players={players} myParticipantId={myParticipantId} />
-        <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setIsMoreSheetOpen(true)}>
-          <History className="h-4 w-4 mr-1" />
-          게임 기록 · 통계
-        </Button>
-      </div>
-
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:flex-1 md:min-h-0">
         {/* 왼쪽: 코트 현황 (항상 펼침) */}
-        <Card className={`gap-3 md:min-h-0 ${mobileOnly('courts')}`}>
-          <CardHeader className="shrink-0 pb-3">
+        <Card className={`gap-3 py-4 md:min-h-0 ${mobileOnly('courts')}`}>
+          <CardHeader className="shrink-0">
             <CardTitle className="text-base md:text-lg">코트 현황</CardTitle>
           </CardHeader>
           <CardContent className="pt-0 md:flex-1 md:min-h-0 md:overflow-y-auto scroll-fade">
@@ -204,11 +212,12 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
                   return (
                     <div
                       key={court.id}
-                      className={`border rounded-lg p-3 ${
-                        isActive ? 'bg-green-50 border-green-300' : 'bg-gray-50 border-gray-200'
+                      className={`border rounded-lg ${
+                        isActive ? 'p-3 bg-green-50 border-green-300' : 'px-3 py-2 bg-gray-50 border-gray-200'
                       }`}
                     >
-                      <div className="flex items-center justify-between mb-2">
+                      {/* 빈 코트는 한 줄로 줄여 세로 공간을 아낀다 */}
+                      <div className={`flex items-center justify-between ${isActive ? 'mb-2' : ''}`}>
                         <span className="font-medium text-sm">{court.name}</span>
                         {isActive ? (
                           <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-xs">
@@ -235,10 +244,11 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
           </CardContent>
         </Card>
 
-        {/* 오른쪽: 대기열 + 대기 중 */}
+        {/* 오른쪽: 대기열 + 오늘 참석자 */}
         <div className="flex flex-col gap-3 md:h-full md:min-h-0 max-md:contents">
-          <Card className={`gap-3 md:flex-1 md:min-h-0 ${mobileOnly('queue')}`}>
-            <CardHeader className="shrink-0 pb-3">
+          {/* 대기열은 내용만큼만 차지하고(화면 높이 고정 시 최대 45%), 남는 높이는 참석자 명단이 쓴다 */}
+          <Card className={`gap-3 py-4 md:shrink-0 md:min-h-0 board-fit:max-h-[45%] ${mobileOnly('queue')}`}>
+            <CardHeader className="shrink-0">
               <CardTitle className="text-base md:text-lg">
                 대기열
                 {queue.length > 0 && <span className="text-sm text-gray-500 ml-2">({queue.length}개)</span>}
@@ -281,8 +291,8 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
             </CardContent>
           </Card>
 
-          <Card className={`gap-3 md:flex-1 md:min-h-0 ${mobileOnly('players')}`}>
-            <CardHeader className="shrink-0 pb-3">
+          <Card className={`gap-3 py-4 md:flex-1 md:min-h-0 ${mobileOnly('players')}`}>
+            <CardHeader className="shrink-0">
               <CardTitle className="text-base md:text-lg">
                 오늘 참석자
                 <span className="text-sm text-gray-500 ml-2">({attendingPlayers.length}명)</span>
@@ -334,15 +344,21 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                   {rosterPlayers.map((player) => (
-                    <div key={player.id} className="flex items-center gap-2 p-2 border rounded-lg bg-white flex-wrap">
+                    <div
+                      key={player.id}
+                      className="flex items-center gap-2 px-2 py-1.5 border rounded-lg bg-white min-w-0"
+                    >
                       <span className="text-lg shrink-0">{getGenderIcon(player.gender)}</span>
-                      <span className="font-medium text-sm">{player.name}</span>
+                      {/* 좁은 2열에서도 이름이 배지보다 먼저 잘리지 않게 최소 너비를 둔다 */}
+                      <span className="font-medium text-sm truncate min-w-[3.5rem]">{player.name}</span>
                       {player.skillLevel && (
-                        <Badge className={`text-xs ${getSkillLevelColor(player.skillLevel)}`}>
+                        <Badge className={`text-xs shrink-0 ${getSkillLevelColor(player.skillLevel)}`}>
                           {player.skillLevel}
                         </Badge>
                       )}
-                      {getStatusBadge(player, formatElapsed(player.waitingSince, now))}
+                      <span className="flex min-w-0 overflow-hidden">
+                        {getStatusBadge(player, formatElapsed(player.waitingSince, now))}
+                      </span>
                       {player.status === 'playing' && queuedPlayerIds.has(player.id) && (
                         <Badge variant="outline" className="bg-purple-100 text-purple-800 border-purple-300 text-xs">
                           다음 대기

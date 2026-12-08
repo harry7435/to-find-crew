@@ -314,6 +314,7 @@ export default function SessionDetailPage() {
     session.status !== 'completed' &&
     (session.session_participants ?? []).some((p) => p.user_id === user.id);
   const showOrganizerBoard = isOrganizer && !isViewOnly;
+  const showSpectatorBoard = session.status !== 'completed' && !showOrganizerBoard;
   // 알림 받기에서 로그인 참가자 본인 이름을 고정하는 데 쓴다. 이 시점에는 위의 authLoading 가드를 지났으므로
   // user 가 확정돼 있다 (CLAUDE.md의 useAuth() loading race).
   const myParticipantId = (user && session.session_participants?.find((p) => p.user_id === user.id)?.id) ?? null;
@@ -322,9 +323,12 @@ export default function SessionDetailPage() {
     <>
       {/* 보드가 렌더될 때만 하단 탭 바 여백을 둔다 (종료된 모임엔 바가 없다). 보드 뒤에 오는 내용까지 가리지 않도록 바깥 래퍼에 둔다. */}
       <div
-        className={`flex flex-col gap-3 px-4 sm:px-6 lg:px-8 py-4 md:h-[calc(100vh-4rem)] md:overflow-hidden ${
-          session.status !== 'completed' ? MOBILE_TAB_BAR_PADDING : ''
-        }`}
+        className={`flex flex-col gap-3 px-4 sm:px-6 lg:px-8 py-4 ${
+          // 현황판은 화면이 충분히 높을 때만 높이를 고정한다(board-fit, globals.css).
+          showSpectatorBoard
+            ? 'board-fit:h-[calc(100vh-4rem)] board-fit:overflow-hidden'
+            : 'md:h-[calc(100vh-4rem)] md:overflow-hidden'
+        } ${session.status !== 'completed' ? MOBILE_TAB_BAR_PADDING : ''}`}
       >
         {/* 헤더 + 번개 모임 정보 요약 (한 줄로 축소) */}
         <div className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-white px-3 py-2">
@@ -384,24 +388,24 @@ export default function SessionDetailPage() {
           </div>
         </div>
 
-        {/* 게임 관리 (운영진) / 실시간 현황판 (그 외 전원, 운영진의 보기 전용 모드) */}
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-y-1">
-          <h2 className="text-lg font-semibold">{showOrganizerBoard ? '게임 관리' : '실시간 현황판'}</h2>
-          {isOrganizer && session.status !== 'completed' && (
-            <div className="flex items-center gap-1">
-              <Button size="sm" variant="ghost" onClick={() => setIsViewOnly((prev) => !prev)}>
-                {isViewOnly ? <Settings className="h-4 w-4 mr-1" /> : <Eye className="h-4 w-4 mr-1" />}
-                {isViewOnly ? '게임 관리로 돌아가기' : '현황판 보기'}
-              </Button>
-              {!isViewOnly && (
+        {/* 게임 관리 제목 줄. 현황판은 공간을 아끼려고 제목 · 알림 · 게임 기록을 보드 안 한 줄에 함께 그린다. */}
+        {!showSpectatorBoard && (
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-y-1">
+            <h2 className="text-lg font-semibold">{showOrganizerBoard ? '게임 관리' : '실시간 현황판'}</h2>
+            {showOrganizerBoard && session.status !== 'completed' && (
+              <div className="flex items-center gap-1">
+                <Button size="sm" variant="ghost" onClick={() => setIsViewOnly(true)}>
+                  <Eye className="h-4 w-4 mr-1" />
+                  현황판 보기
+                </Button>
                 <Button size="sm" variant="ghost" onClick={() => setIsMoreSheetOpen(true)}>
                   <History className="h-4 w-4 mr-1" />
                   게임 기록 · 초기화
                 </Button>
-              )}
-            </div>
-          )}
-        </div>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="md:flex-1 md:min-h-0 md:overflow-hidden">
           {session.status === 'completed' ? (
@@ -415,7 +419,18 @@ export default function SessionDetailPage() {
               onMoreSheetOpenChange={setIsMoreSheetOpen}
             />
           ) : (
-            <SpectatorBoard sessionId={session.id} myParticipantId={myParticipantId} />
+            <SpectatorBoard
+              sessionId={session.id}
+              myParticipantId={myParticipantId}
+              headerExtra={
+                isOrganizer && (
+                  <Button size="sm" variant="ghost" onClick={() => setIsViewOnly(false)}>
+                    <Settings className="h-4 w-4 mr-1" />
+                    게임 관리로 돌아가기
+                  </Button>
+                )
+              }
+            />
           )}
         </div>
       </div>
