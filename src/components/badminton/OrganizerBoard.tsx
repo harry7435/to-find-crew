@@ -5,12 +5,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { UserPlus, Plus, ChevronDown, ChevronUp } from 'lucide-react';
+import { Plus, ChevronDown, ChevronUp } from 'lucide-react';
 import { toast } from 'sonner';
 import { useBoardRealtime } from '@/hooks/useBoardRealtime';
 import { useReadyFlags } from '@/hooks/useReadyFlags';
 import { Player } from '@/hooks/useGameManager';
-import PlayerList, { AttendanceFilter } from '@/components/game-manager/PlayerList';
+import PlayerList, { PlayerPoolActions, AttendanceFilter } from '@/components/game-manager/PlayerList';
 import PlayerAddModal from '@/components/game-manager/PlayerAddModal';
 import PlayerEditModal from '@/components/game-manager/PlayerEditModal';
 import RosterManageModal from '@/components/badminton/RosterManageModal';
@@ -514,10 +514,13 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
               </TabsList>
               <div className="hidden md:flex items-center gap-2 shrink-0">
                 {leftTab === 'pool' ? (
-                  <Button size="sm" variant="outline" onClick={() => setIsAddPlayerModalOpen(true)}>
-                    <UserPlus className="h-3.5 w-3.5 mr-1" />
-                    선수 등록
-                  </Button>
+                  <PlayerPoolActions
+                    players={players}
+                    filter={attendanceFilter}
+                    onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
+                    onOpenRosterManage={() => setIsRosterOpen(true)}
+                    onAddPlayerClick={() => setIsAddPlayerModalOpen(true)}
+                  />
                 ) : (
                   <TeamPickActions
                     size="sm"
@@ -537,16 +540,15 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
             </div>
 
             <TabsContent value="pool" className="flex-none px-6 pb-6 md:flex md:flex-col md:flex-1 md:min-h-0">
-              {/* 선수 등록 (모바일 전용 — PC/태블릿은 카드 헤더에 표시) */}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setIsAddPlayerModalOpen(true)}
-                className="w-full mb-3 md:hidden"
-              >
-                <UserPlus className="h-3.5 w-3.5 mr-1" />
-                선수 등록
-              </Button>
+              {/* 액션 줄 (모바일 전용 — PC/태블릿은 카드 헤더에 표시) */}
+              <PlayerPoolActions
+                players={players}
+                filter={attendanceFilter}
+                onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
+                onOpenRosterManage={() => setIsRosterOpen(true)}
+                onAddPlayerClick={() => setIsAddPlayerModalOpen(true)}
+                className="mb-3 md:hidden"
+              />
               <PlayerList
                 players={players}
                 onRemovePlayer={handleRemovePlayer}
@@ -555,7 +557,6 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 onTogglePinned={handleTogglePinned}
                 onToggleAttending={handleToggleAttending}
                 onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
-                onOpenRosterManage={() => setIsRosterOpen(true)}
                 onAddPlayerClick={() => setIsAddPlayerModalOpen(true)}
                 filter={attendanceFilter}
                 onFilterChange={setAttendanceFilter}

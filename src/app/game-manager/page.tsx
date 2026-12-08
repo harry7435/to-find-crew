@@ -5,12 +5,12 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { ArrowLeft, ChevronDown, Plus, UserPlus } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useGameManager, Player } from '@/hooks/useGameManager';
 import { useReadyFlags } from '@/hooks/useReadyFlags';
 import PlayerAddModal from '@/components/game-manager/PlayerAddModal';
-import PlayerList, { AttendanceFilter } from '@/components/game-manager/PlayerList';
+import PlayerList, { PlayerPoolActions, AttendanceFilter } from '@/components/game-manager/PlayerList';
 import PlayerEditModal from '@/components/game-manager/PlayerEditModal';
 import AttendancePickerModal from '@/components/game-manager/AttendancePickerModal';
 import TeamPickActions from '@/components/game-manager/TeamPickActions';
@@ -545,19 +545,6 @@ export default function GameManagerPage() {
                   )}
                 </CardTitle>
                 <div className="flex items-center gap-1 shrink-0">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="hidden md:inline-flex"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!openSections.playerList) toggleSection('playerList');
-                      setIsAddPlayerModalOpen(true);
-                    }}
-                  >
-                    <UserPlus className="h-3.5 w-3.5 mr-1" />
-                    선수 등록
-                  </Button>
                   <ChevronDown
                     className={`h-4 w-4 text-gray-500 transition-transform duration-200 max-md:hidden ${openSections.playerList ? 'rotate-180' : ''}`}
                   />
@@ -567,15 +554,13 @@ export default function GameManagerPage() {
           </CollapsibleTrigger>
           <CollapsibleContent forceMount className={COLLAPSIBLE_MOBILE_OPEN}>
             <CardContent className="pt-0">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setIsAddPlayerModalOpen(true)}
-                className="w-full mb-3 md:hidden"
-              >
-                <UserPlus className="h-3.5 w-3.5 mr-1" />
-                선수 등록
-              </Button>
+              <PlayerPoolActions
+                players={players}
+                filter={attendanceFilter}
+                onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
+                onAddPlayerClick={() => setIsAddPlayerModalOpen(true)}
+                className="mb-3"
+              />
               <PlayerList
                 players={players}
                 onRemovePlayer={handleRemovePlayer}
