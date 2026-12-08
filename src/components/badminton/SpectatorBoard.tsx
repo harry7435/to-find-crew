@@ -49,7 +49,7 @@ function getGenderIcon(gender?: 'male' | 'female'): string {
   return gender === 'male' ? '♂️' : '♀️';
 }
 
-function getStatusBadge(player: Player) {
+function getStatusBadge(player: Player, waitingElapsed?: string | null) {
   switch (player.status) {
     case 'playing':
       return (
@@ -73,6 +73,12 @@ function getStatusBadge(player: Player) {
       return (
         <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-xs">
           대기 중
+          {waitingElapsed && (
+            <>
+              <Clock className="h-3 w-3 ml-1.5 mr-0.5" />
+              {waitingElapsed}
+            </>
+          )}
         </Badge>
       );
   }
@@ -85,13 +91,12 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
   const queuedPlayerIds = useMemo(() => new Set(queue.flatMap((q) => q.playerIds)), [queue]);
   const [isMoreSheetOpen, setIsMoreSheetOpen] = useState(false);
   // 모바일에서는 한 번에 한 섹션만 보여준다.
-  type SpectatorSection = 'courts' | 'queue' | 'waiting' | 'players';
+  type SpectatorSection = 'courts' | 'queue' | 'players';
   const [mobileTab, setMobileTab] = useState<SpectatorSection>('courts');
-  // 데스크톱 오른쪽 아래 카드는 대기 중 / 인원을 번갈아 보여준다. 둘 다 마운트해 두고 CSS로만 숨긴다.
-  type DesktopLowerView = 'waiting' | 'players';
-  const [desktopLowerView, setDesktopLowerView] = useState<DesktopLowerView>('waiting');
-  // 참석자 명단 정렬 (저장하지 않음).
-  type RosterSort = 'gamesAsc' | 'gamesDesc' | 'name';
+  // 참석자 명단 필터·정렬 (저장하지 않음).
+  type RosterFilter = 'all' | 'waiting' | 'playing';
+  const [rosterFilter, setRosterFilter] = useState<RosterFilter>('all');
+  type RosterSort = 'gamesAsc' | 'gamesDesc' | 'waitLongest' | 'name';
   const [rosterSort, setRosterSort] = useState<RosterSort>('gamesAsc');
 
   // 서버 렌더와 첫 렌더를 맞추려고 처음엔 숨겼다가, 마운트 후 저장값을 읽어 보여준다.
@@ -126,62 +131,38 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
     );
   }
 
-  const waitingPlayers = players
-    .filter((p) => p.attending && p.status === 'active')
-    .sort((a, b) => {
-      const aTime = a.waitingSince ? new Date(a.waitingSince).getTime() : 0;
-      const bTime = b.waitingSince ? new Date(b.waitingSince).getTime() : 0;
-      return aTime - bTime;
-    });
-
   const gameCounts = new Map<string, number>();
   games.forEach((g) => g.players.forEach((id) => gameCounts.set(id, (gameCounts.get(id) ?? 0) + 1)));
 
-  const rosterPlayers = players
-    .filter((p) => p.attending === true)
+  const attendingPlayers = players.filter((p) => p.attending === true);
+  const waitingCount = attendingPlayers.filter((p) => p.status === 'active').length;
+  const playingCount = attendingPlayers.filter((p) => p.status === 'playing').length;
+
+  // 대기 시작 시각. 대기 중이 아니거나 값이 없으면 맨 뒤로 보낸다.
+  const waitingSinceMs = (p: Player) =>
+    p.status === 'active' && p.waitingSince ? new Date(p.waitingSince).getTime() : Number.POSITIVE_INFINITY;
+
+  const rosterPlayers = attendingPlayers
+    .filter((p) => rosterFilter === 'all' || p.status === (rosterFilter === 'waiting' ? 'active' : 'playing'))
     .sort((a, b) => {
       const byName = a.name.localeCompare(b.name, 'ko');
       if (rosterSort === 'name') return byName;
+      if (rosterSort === 'waitLongest') {
+        const diff = waitingSinceMs(a) - waitingSinceMs(b);
+        return diff !== 0 && Number.isFinite(diff) ? diff : byName;
+      }
       const diff = (gameCounts.get(a.id) ?? 0) - (gameCounts.get(b.id) ?? 0);
       if (diff !== 0) return rosterSort === 'gamesAsc' ? diff : -diff;
       return byName;
     });
 
-  const attendingCount = players.filter((p) => p.attending).length;
-  const playingCount = players.filter((p) => p.attending && p.status === 'playing').length;
-
   // 모바일에서 활성 탭이 아닌 섹션은 숨긴다.
   const mobileOnly = (s: SpectatorSection) => (mobileTab === s ? '' : 'max-md:hidden');
-  const desktopOnly = (v: DesktopLowerView) => (desktopLowerView === v ? '' : 'md:hidden');
 
-  const showPlayers = () => {
-    setMobileTab('players');
-    setDesktopLowerView('players');
-  };
-
-  // 데스크톱 전용 대기 중 / 인원 전환. 모바일은 하단 탭이 같은 역할을 한다.
-  const lowerViewToggle = (
-    <div className="flex rounded-md border border-gray-200 overflow-hidden text-xs max-md:hidden">
-      {(
-        [
-          ['waiting', '대기 중'],
-          ['players', '인원'],
-        ] as const
-      ).map(([value, label]) => (
-        <button
-          key={value}
-          type="button"
-          onClick={() => setDesktopLowerView(value)}
-          aria-pressed={desktopLowerView === value}
-          className={`px-3 py-1.5 whitespace-nowrap transition-colors ${
-            desktopLowerView === value ? 'bg-blue-500 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
-          }`}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  );
+  const segmentClass = (active: boolean) =>
+    `px-3 py-1.5 whitespace-nowrap transition-colors ${
+      active ? 'bg-blue-500 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
+    }`;
 
   return (
     <div className="flex flex-col gap-3 md:h-full md:overflow-hidden">
@@ -206,22 +187,6 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
           게임 기록 · 통계
         </Button>
       </div>
-
-      <button
-        type="button"
-        onClick={showPlayers}
-        className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-600 text-left hover:text-gray-900"
-      >
-        <span>
-          참석 <b className="font-semibold text-gray-900">{attendingCount}명</b>
-        </span>
-        <span>
-          게임중 <b className="font-semibold text-green-700">{playingCount}</b>
-        </span>
-        <span>
-          대기 <b className="font-semibold text-blue-700">{waitingPlayers.length}</b>
-        </span>
-      </button>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:flex-1 md:min-h-0">
         {/* 왼쪽: 코트 현황 (항상 펼침) */}
@@ -316,78 +281,58 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
             </CardContent>
           </Card>
 
-          <Card className={`gap-3 md:flex-1 md:min-h-0 ${mobileOnly('waiting')} ${desktopOnly('waiting')}`}>
+          <Card className={`gap-3 md:flex-1 md:min-h-0 ${mobileOnly('players')}`}>
             <CardHeader className="shrink-0 pb-3">
-              <div className="flex items-center justify-between gap-2">
-                <CardTitle className="text-base md:text-lg">
-                  대기 중
-                  {waitingPlayers.length > 0 && (
-                    <span className="text-sm text-gray-500 ml-2">({waitingPlayers.length}명)</span>
-                  )}
-                </CardTitle>
-                {lowerViewToggle}
-              </div>
+              <CardTitle className="text-base md:text-lg">
+                오늘 참석자
+                <span className="text-sm text-gray-500 ml-2">({attendingPlayers.length}명)</span>
+              </CardTitle>
             </CardHeader>
             <CardContent className="pt-0 md:flex-1 md:min-h-0 md:overflow-y-auto scroll-fade">
-              {waitingPlayers.length === 0 ? (
-                <p className="text-sm text-gray-500 text-center py-4">운영진이 참석 처리하면 여기에 이름이 올라와요</p>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  {waitingPlayers.map((player) => (
-                    <div key={player.id} className="flex items-center justify-between p-2 border rounded-lg bg-white">
-                      <span className="font-medium text-sm">{player.name}</span>
-                      {player.waitingSince && (
-                        <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-xs">
-                          <Clock className="h-3 w-3 mr-1" />
-                          {formatElapsed(player.waitingSince, now)}
-                        </Badge>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className={`gap-3 md:flex-1 md:min-h-0 ${mobileOnly('players')} ${desktopOnly('players')}`}>
-            <CardHeader className="shrink-0 pb-3">
-              <div className="flex items-center justify-between gap-2">
-                <CardTitle className="text-base md:text-lg">
-                  오늘 참석자
-                  <span className="text-sm text-gray-500 ml-2">({rosterPlayers.length}명)</span>
-                </CardTitle>
-                {lowerViewToggle}
-              </div>
-            </CardHeader>
-            <CardContent className="pt-0 md:flex-1 md:min-h-0 md:overflow-y-auto scroll-fade">
-              <div className="flex flex-wrap items-center gap-2 text-xs mb-2">
-                <span className="text-gray-400 font-medium">정렬</span>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs mb-2">
                 <div className="flex rounded-md border border-gray-200 overflow-hidden">
                   {(
                     [
-                      ['gamesAsc', '게임 적은순'],
-                      ['gamesDesc', '게임 많은순'],
-                      ['name', '가나다순'],
+                      ['all', `전체 ${attendingPlayers.length}`],
+                      ['waiting', `대기 중 ${waitingCount}`],
+                      ['playing', `게임중 ${playingCount}`],
                     ] as const
                   ).map(([value, label]) => (
                     <button
                       key={value}
                       type="button"
-                      onClick={() => setRosterSort(value)}
-                      aria-pressed={rosterSort === value}
-                      className={`px-3 py-1.5 whitespace-nowrap transition-colors ${
-                        rosterSort === value ? 'bg-blue-500 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
-                      }`}
+                      onClick={() => setRosterFilter(value)}
+                      aria-pressed={rosterFilter === value}
+                      className={segmentClass(rosterFilter === value)}
                     >
                       {label}
                     </button>
                   ))}
                 </div>
+                <label className="flex items-center gap-1.5 text-gray-500">
+                  정렬
+                  <select
+                    value={rosterSort}
+                    onChange={(e) => setRosterSort(e.target.value as RosterSort)}
+                    className="rounded-md border border-gray-200 bg-white px-2 py-1.5 text-gray-700"
+                  >
+                    <option value="gamesAsc">게임 적은순</option>
+                    <option value="gamesDesc">게임 많은순</option>
+                    <option value="waitLongest">대기 오래된순</option>
+                    <option value="name">가나다순</option>
+                  </select>
+                </label>
               </div>
               {rosterPlayers.length === 0 ? (
-                <p className="text-sm text-gray-500 text-center py-4">아직 참석 처리된 사람이 없어요</p>
+                <p className="text-sm text-gray-500 text-center py-4">
+                  {attendingPlayers.length === 0
+                    ? '운영진이 참석 처리하면 여기에 이름이 올라와요'
+                    : rosterFilter === 'waiting'
+                      ? '지금 대기 중인 사람이 없어요'
+                      : '지금 게임중인 사람이 없어요'}
+                </p>
               ) : (
-                <div className="space-y-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                   {rosterPlayers.map((player) => (
                     <div key={player.id} className="flex items-center gap-2 p-2 border rounded-lg bg-white flex-wrap">
                       <span className="text-lg shrink-0">{getGenderIcon(player.gender)}</span>
@@ -397,7 +342,7 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
                           {player.skillLevel}
                         </Badge>
                       )}
-                      {getStatusBadge(player)}
+                      {getStatusBadge(player, formatElapsed(player.waitingSince, now))}
                       {player.status === 'playing' && queuedPlayerIds.has(player.id) && (
                         <Badge variant="outline" className="bg-purple-100 text-purple-800 border-purple-300 text-xs">
                           다음 대기
@@ -434,8 +379,7 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
             badge: `${courts.filter((c) => c.playerIds !== null).length}/${courts.length}`,
           },
           { key: 'queue', label: '대기열', badge: queue.length },
-          { key: 'waiting', label: '대기 중', badge: waitingPlayers.length },
-          { key: 'players', label: '인원', badge: attendingCount },
+          { key: 'players', label: '인원', badge: attendingPlayers.length },
         ]}
         active={mobileTab}
         onChange={(key) => setMobileTab(key as SpectatorSection)}
