@@ -123,12 +123,22 @@
   On `/game-manager` the sections are `forceMount`ed `CollapsibleContent` with
   `data-[state=closed]:hidden max-md:!block`, so they stay open on mobile while desktop collapse still
   works. Pages using the bar add `MOBILE_TAB_BAR_PADDING` to the outermost page wrapper (so content rendered
-  after the board, e.g. the guest login card on `/badminton/[id]`, is not covered) so the fixed bar never
+  after the board is not covered) so the fixed bar never
   covers the last item. Arrival-highlight targets carry `scroll-mt-20`/`max-md:scroll-mb-*` margins so
   `scrollIntoView` doesn't land under the header or bar. The bar is `z-40` so Radix sheets/modals (`z-50`) stay above it. Success paths that
   move work elsewhere (confirm → queue, assign → court) also switch the mobile tab, alongside the
   arrival highlight — by calling the page's tab setter directly, because `MobileTabBar` scrolls to top
   only on *manual* tab changes and a programmatic switch must not cancel the highlight's scroll.
+
+- **`/badminton/[id]` boards lock to viewport height only on tall screens (`board-fit` variant in
+  `globals.css`: `md` *and* `min-height: 50rem`).** Below that (zoomed-in or short laptop/tablet
+  screens) the page wrapper drops the fixed height and the page scrolls as one, because a locked
+  layout left each card with a one- or two-row inner scroll area. Inner `md:flex-1 md:min-h-0
+  md:overflow-y-auto` chains are harmless when unlocked (they size to content), but classes that
+  *remove* or *set* a size cap only make sense while locked — e.g. the spectator queue card's
+  `max-h-[45%]`, `CustomTeamPicker`'s bounded-mode `max-h-none`, and `PlayerList`'s bounded-mode
+  `md:max-h-[65vh] board-fit:max-h-none` — so they use `board-fit:`, not `md:`. (`board-fit:` rules
+  are emitted after `md:` ones in the built CSS, so `board-fit:` wins when both match.)
 
 ## Legal Pages (`/terms`, `/privacy`)
 

@@ -2,6 +2,9 @@
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
+/* 현황판처럼 화면 높이에 맞춰 고정하는 보드용. 화면이 낮거나 확대하면 고정을 풀어 페이지 스크롤로 보이게 한다
+   (고정한 채로 두면 카드마다 한두 줄짜리 스크롤 영역만 남는다). */
+@custom-variant board-fit (@media (min-width: 48rem) and (min-height: 50rem));
 
 @theme inline {
   --color-background: var(--background);

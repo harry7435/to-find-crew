@@ -5,22 +5,22 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { UserPlus, Plus, ChevronDown, ChevronUp } from 'lucide-react';
+import { Plus, ChevronDown, ChevronUp } from 'lucide-react';
 import { toast } from 'sonner';
 import { useBoardRealtime } from '@/hooks/useBoardRealtime';
 import { useReadyFlags } from '@/hooks/useReadyFlags';
 import { Player } from '@/hooks/useGameManager';
-import PlayerList, { AttendanceFilter } from '@/components/game-manager/PlayerList';
+import PlayerList, { PlayerPoolActions, AttendanceFilter } from '@/components/game-manager/PlayerList';
 import PlayerAddModal from '@/components/game-manager/PlayerAddModal';
 import PlayerEditModal from '@/components/game-manager/PlayerEditModal';
 import RosterManageModal from '@/components/badminton/RosterManageModal';
 import AttendancePickerModal from '@/components/game-manager/AttendancePickerModal';
-import TeamPicker from '@/components/game-manager/TeamPicker';
+import TeamPickActions from '@/components/game-manager/TeamPickActions';
 import CustomTeamPicker from '@/components/game-manager/CustomTeamPicker';
 import GameHistory from '@/components/game-manager/GameHistory';
 import CourtManager from '@/components/game-manager/CourtManager';
 import GameQueue from '@/components/game-manager/GameQueue';
-import { randomTeamPicker } from '@/utils/smartTeamPicker';
+import { useTeamPickSelection } from '@/hooks/useTeamPickSelection';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { notifyGameStarted } from '@/lib/push';
 import { useArrivalHighlight, samePlayerSet } from '@/hooks/useArrivalHighlight';
@@ -65,13 +65,9 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
   } = useBoardRealtime(sessionId);
   const { readyIds, toggleReady, removeReady, pruneReady } = useReadyFlags(`board-ready-${sessionId}`);
 
-  const [pickedPlayers, setPickedPlayers] = useState<[Player, Player, Player, Player] | null>(null);
-  const [selectedPlayers, setSelectedPlayers] = useState<Player[]>([]);
-  const [isEditingCustomPick, setIsEditingCustomPick] = useState(false);
   const [editingPlayer, setEditingPlayer] = useState<Player | null>(null);
   const [isAddPlayerModalOpen, setIsAddPlayerModalOpen] = useState(false);
   const [isAddingCourt, setIsAddingCourt] = useState(false);
-  const [isCustomPicking, setIsCustomPicking] = useState(false);
   const [isAttendancePickerOpen, setIsAttendancePickerOpen] = useState(false);
   const [isRosterOpen, setIsRosterOpen] = useState(false);
   const [leftTab, setLeftTab] = useState<'pool' | 'pick'>('pool');
@@ -116,6 +112,19 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
 
   // 대기 게임에 속한 선수 — 직접 선택에서 중복 대기를 막는다
   const queuedPlayerIds = useMemo(() => new Set(queue.flatMap((q) => q.playerIds)), [queue]);
+  const {
+    selectedPlayers,
+    setSelectedPlayers,
+    isEditingSelection: isEditingCustomPick,
+    setIsEditingSelection: setIsEditingCustomPick,
+    includePlaying,
+    setIncludePlaying,
+    isRandomResult,
+    randomDisabled,
+    randomPick: handleRandomPick,
+    reset: resetPick,
+    dropPlayers: dropPickedPlayers,
+  } = useTeamPickSelection(players, queuedPlayerIds);
 
   const playerGameCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -167,47 +176,11 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
         if (!(await removePlayer(id))) return;
         removeReady(id);
         toast.success('선수가 삭제되었습니다');
-        if (pickedPlayers?.some((p) => p.id === id)) {
-          setPickedPlayers(null);
-        }
+        dropPickedPlayers([id]);
       }
     },
-    [players, removePlayer, removeReady, pickedPlayers, confirm],
+    [players, removePlayer, removeReady, dropPickedPlayers, confirm],
   );
-
-  const handleRandomPickTeams = useCallback(() => {
-    const activePlayers = players.filter((p) => p.status === 'active');
-    if (activePlayers.length < 4) {
-      toast.error('최소 4명의 활성 선수가 필요합니다');
-      return;
-    }
-    try {
-      setPickedPlayers(randomTeamPicker(players));
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : '선수를 뽑는데 실패했습니다');
-    }
-  }, [players]);
-
-  const handleConfirmGame = useCallback(async () => {
-    if (!pickedPlayers || isSubmittingGame) return;
-    const picked = pickedPlayers;
-    const playerIds = picked.map((p) => p.id) as [string, string, string, string];
-    setIsSubmittingGame(true);
-    try {
-      if (await enqueueGame(playerIds)) {
-        setPickedPlayers(null);
-        setIsCustomPicking(false);
-        setPendingEnqueue(playerIds);
-      }
-      // 실패하면 뽑아 둔 4명이 그대로 남아 있으므로 바로 다시 시도할 수 있다.
-    } finally {
-      setIsSubmittingGame(false);
-    }
-  }, [pickedPlayers, isSubmittingGame, enqueueGame]);
-
-  const handleCancelPick = useCallback(() => {
-    setPickedPlayers(null);
-  }, []);
 
   const handleAssignQueueToCourt = useCallback(
     async (queueItemId: string, courtId: string) => {
@@ -311,39 +284,28 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     [courts, moveCourtGame],
   );
 
-  const handleStartCustomPicking = useCallback(() => {
-    setSelectedPlayers([]);
-    setIsEditingCustomPick(false);
-    setIsCustomPicking(true);
-  }, []);
-
-  // 직접 고른 4명은 선택 화면이 이미 코트 박스 미리보기로 보여주므로, 랜덤 뽑기처럼 결과 확인
-  // 단계를 한 번 더 거치지 않고 확정 한 번으로 대기열에 넣는다.
-  const handleCustomConfirm = useCallback(async () => {
+  // 직접 고른 4명이든 랜덤으로 채운 4명이든 선택 화면이 이미 코트 박스 미리보기로 보여주므로,
+  // 결과 확인 단계를 한 번 더 거치지 않고 확정 한 번으로 대기열에 넣는다.
+  const handleConfirmPick = useCallback(async () => {
     if (selectedPlayers.length !== 4 || isSubmittingGame) return;
     const picked = selectedPlayers;
     const playerIds = picked.map((p) => p.id) as [string, string, string, string];
     setIsSubmittingGame(true);
     try {
       if (await enqueueGame(playerIds)) {
-        setIsCustomPicking(false);
-        setPickedPlayers(null);
-        setSelectedPlayers([]);
-        setIsEditingCustomPick(false);
+        resetPick();
         setPendingEnqueue(playerIds);
+      } else {
+        // 요청 도중 board_games 삽입이 실시간으로 반영돼 4명이 잠깐 queued로 보이면, 선택 훅이 "더는 고를 수
+        // 없는 선수"로 보고 선택에서 빼 버린다. 실패 시 enqueueGame은 되돌린 뒤 스냅샷을 다시 읽으므로,
+        // 고른 4명을 되살려 바로 다시 시도할 수 있게 한다(그 사이 정말 대기열에 들어간 사람은 훅이 다시 뺀다).
+        setSelectedPlayers(picked);
+        setIsEditingCustomPick(false);
       }
-      // 실패하면 선택 화면과 고른 4명이 그대로 남아 있으므로 바로 다시 시도할 수 있다.
     } finally {
       setIsSubmittingGame(false);
     }
-  }, [selectedPlayers, isSubmittingGame, enqueueGame]);
-
-  const handleCustomCancel = useCallback(() => {
-    setIsCustomPicking(false);
-    setPickedPlayers(null);
-    setSelectedPlayers([]);
-    setIsEditingCustomPick(false);
-  }, []);
+  }, [selectedPlayers, isSubmittingGame, enqueueGame, resetPick, setSelectedPlayers, setIsEditingCustomPick]);
 
   const handleEditPlayer = useCallback((player: Player) => setEditingPlayer(player), []);
 
@@ -359,7 +321,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
       const player = players.find((p) => p.id === id);
       if (!player) return;
       if (player.status === 'active') {
-        if (pickedPlayers?.some((p) => p.id === id)) setPickedPlayers(null);
+        dropPickedPlayers([id]);
         if (await updatePlayer(id, { status: 'resting', pinned: false, waitingSince: null })) {
           toast.success(`${player.name} 선수가 휴식 상태로 변경되었습니다`);
         }
@@ -367,7 +329,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
         toast.success(`${player.name} 선수가 활성 상태로 변경되었습니다`);
       }
     },
-    [players, updatePlayer, pickedPlayers],
+    [players, updatePlayer, dropPickedPlayers],
   );
 
   const handleTogglePinned = useCallback(
@@ -379,9 +341,8 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
         return;
       }
       updatePlayer(id, { pinned: !player.pinned });
-      if (pickedPlayers) setPickedPlayers(null);
     },
-    [players, updatePlayer, pickedPlayers],
+    [players, updatePlayer],
   );
 
   const handleToggleAttending = useCallback(
@@ -393,19 +354,19 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
         return;
       }
       setAttending(id, !player.attending);
-      if (pickedPlayers?.some((p) => p.id === id)) setPickedPlayers(null);
+      dropPickedPlayers([id]);
     },
-    [players, setAttending, pickedPlayers],
+    [players, setAttending, dropPickedPlayers],
   );
 
   const handleBulkAttending = useCallback(
     async (attendingIds: string[]) => {
-      setPickedPlayers(null);
+      resetPick();
       if (await setAttendingBulk(attendingIds)) {
         toast.success(`오늘 참석자 ${attendingIds.length}명이 설정되었습니다`);
       }
     },
-    [setAttendingBulk],
+    [setAttendingBulk, resetPick],
   );
 
   const handleRemoveGame = useCallback(
@@ -477,11 +438,8 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
       if (!result) return [];
       const { removedIds, skippedBusy, failedIds } = result;
       removedIds.forEach((id) => removeReady(id));
-      // 뽑힌 팀·직접 고르기에 실제로 삭제된 사람이 있을 때만 초기화한다.
-      setPickedPlayers((prev) => (prev && prev.some((p) => removedIds.includes(p.id)) ? null : prev));
-      setSelectedPlayers((prev) =>
-        prev.some((p) => removedIds.includes(p.id)) ? prev.filter((p) => !removedIds.includes(p.id)) : prev,
-      );
+      // 선택에 실제로 삭제된 사람이 있을 때만 그 사람들을 뺀다.
+      dropPickedPlayers(removedIds);
       const skippedNote = skippedBusy.length > 0 ? `게임중·대기중이라 ${skippedBusy.length}명을 남겨 두었습니다` : '';
       if (removedIds.length > 0) {
         toast.success(`${removedIds.length}명을 삭제했습니다` + (skippedNote ? `, ${skippedNote}` : ''));
@@ -491,7 +449,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
       if (failedIds.length > 0) toast.error(`${failedIds.length}명은 삭제하지 못했습니다. 다시 시도해주세요`);
       return [...removedIds, ...skippedBusy];
     },
-    [players, confirm, removePlayers, removeReady],
+    [players, confirm, removePlayers, removeReady, dropPickedPlayers],
   );
 
   const handleResetAttendance = useCallback(async () => {
@@ -505,12 +463,12 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
         confirmText: '해제',
       })
     ) {
-      setPickedPlayers(null);
+      resetPick();
       if (await setAttendingBulk([])) {
         toast.success('참석이 모두 해제되었습니다');
       }
     }
-  }, [players, setAttendingBulk, confirm]);
+  }, [players, setAttendingBulk, confirm, resetPick]);
 
   const handleResetWaitingTimes = useCallback(async () => {
     if (!players.some((p) => p.status === 'active')) {
@@ -561,70 +519,41 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
               </TabsList>
               <div className="hidden md:flex items-center gap-2 shrink-0">
                 {leftTab === 'pool' ? (
-                  <Button size="sm" variant="outline" onClick={() => setIsAddPlayerModalOpen(true)}>
-                    <UserPlus className="h-3.5 w-3.5 mr-1" />
-                    선수 등록
-                  </Button>
-                ) : isCustomPicking ? (
-                  <>
-                    <Button
-                      size="sm"
-                      onClick={handleCustomConfirm}
-                      disabled={selectedPlayers.length !== 4 || isSubmittingGame}
-                    >
-                      {isSubmittingGame ? '대기열에 넣는 중…' : '확정'}
-                    </Button>
-                    {selectedPlayers.length === 4 && !isEditingCustomPick && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setIsEditingCustomPick(true)}
-                        disabled={isSubmittingGame}
-                      >
-                        다시 선택
-                      </Button>
-                    )}
-                    <Button size="sm" variant="outline" onClick={handleCustomCancel} disabled={isSubmittingGame}>
-                      취소
-                    </Button>
-                  </>
+                  <PlayerPoolActions
+                    players={players}
+                    filter={attendanceFilter}
+                    onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
+                    onOpenRosterManage={() => setIsRosterOpen(true)}
+                    onAddPlayerClick={() => setIsAddPlayerModalOpen(true)}
+                  />
                 ) : (
-                  pickedPlayers && (
-                    <>
-                      <Button size="sm" onClick={handleConfirmGame} disabled={isSubmittingGame}>
-                        {isSubmittingGame ? '대기열에 넣는 중…' : '확정'}
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={handleRandomPickTeams} disabled={isSubmittingGame}>
-                        다시 뽑기
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={handleStartCustomPicking}
-                        disabled={isSubmittingGame}
-                      >
-                        직접 선택
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={handleCancelPick} disabled={isSubmittingGame}>
-                        취소
-                      </Button>
-                    </>
-                  )
+                  <TeamPickActions
+                    size="sm"
+                    className="flex items-center gap-2"
+                    isComplete={selectedPlayers.length === 4}
+                    isEditingSelection={isEditingCustomPick}
+                    isRandomResult={isRandomResult}
+                    randomDisabled={randomDisabled}
+                    isSubmitting={isSubmittingGame}
+                    onConfirm={handleConfirmPick}
+                    onRandomPick={handleRandomPick}
+                    onEditSelection={() => setIsEditingCustomPick(true)}
+                    onCancel={resetPick}
+                  />
                 )}
               </div>
             </div>
 
             <TabsContent value="pool" className="flex-none px-6 pb-6 md:flex md:flex-col md:flex-1 md:min-h-0">
-              {/* 선수 등록 (모바일 전용 — PC/태블릿은 카드 헤더에 표시) */}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setIsAddPlayerModalOpen(true)}
-                className="w-full mb-3 md:hidden"
-              >
-                <UserPlus className="h-3.5 w-3.5 mr-1" />
-                선수 등록
-              </Button>
+              {/* 액션 줄 (모바일 전용 — PC/태블릿은 카드 헤더에 표시) */}
+              <PlayerPoolActions
+                players={players}
+                filter={attendanceFilter}
+                onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
+                onOpenRosterManage={() => setIsRosterOpen(true)}
+                onAddPlayerClick={() => setIsAddPlayerModalOpen(true)}
+                className="mb-3 md:hidden"
+              />
               <PlayerList
                 players={players}
                 onRemovePlayer={handleRemovePlayer}
@@ -633,7 +562,6 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 onTogglePinned={handleTogglePinned}
                 onToggleAttending={handleToggleAttending}
                 onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
-                onOpenRosterManage={() => setIsRosterOpen(true)}
                 onAddPlayerClick={() => setIsAddPlayerModalOpen(true)}
                 filter={attendanceFilter}
                 onFilterChange={setAttendanceFilter}
@@ -641,39 +569,30 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 readyIds={readyIds}
                 queuedPlayerIds={queuedPlayerIds}
                 onToggleReady={toggleReady}
+                boundedOnDesktop
               />
             </TabsContent>
 
             <TabsContent value="pick" className="flex-none px-6 pb-6 md:flex md:flex-col md:flex-1 md:min-h-0">
-              {isCustomPicking ? (
-                <CustomTeamPicker
-                  players={players}
-                  games={games}
-                  selectedPlayers={selectedPlayers}
-                  onSelectedPlayersChange={setSelectedPlayers}
-                  onConfirm={handleCustomConfirm}
-                  onCancel={handleCustomCancel}
-                  isEditingSelection={isEditingCustomPick}
-                  onEditingSelectionChange={setIsEditingCustomPick}
-                  queuedPlayerIds={queuedPlayerIds}
-                  boundedOnDesktop
-                  isSubmitting={isSubmittingGame}
-                />
-              ) : (
-                <TeamPicker
-                  players={players}
-                  games={games}
-                  pickedPlayers={pickedPlayers}
-                  onRandomPick={handleRandomPickTeams}
-                  onConfirm={handleConfirmGame}
-                  onReject={handleRandomPickTeams}
-                  onCustomPick={handleStartCustomPicking}
-                  onCancelPick={handleCancelPick}
-                  onReorderPickedPlayers={setPickedPlayers}
-                  onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
-                  isSubmitting={isSubmittingGame}
-                />
-              )}
+              <CustomTeamPicker
+                players={players}
+                games={games}
+                selectedPlayers={selectedPlayers}
+                onSelectedPlayersChange={setSelectedPlayers}
+                onConfirm={handleConfirmPick}
+                onCancel={resetPick}
+                onRandomPick={handleRandomPick}
+                isRandomResult={isRandomResult}
+                randomDisabled={randomDisabled}
+                includePlaying={includePlaying}
+                onIncludePlayingChange={setIncludePlaying}
+                onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
+                isEditingSelection={isEditingCustomPick}
+                onEditingSelectionChange={setIsEditingCustomPick}
+                queuedPlayerIds={queuedPlayerIds}
+                boundedOnDesktop
+                isSubmitting={isSubmittingGame}
+              />
             </TabsContent>
           </Tabs>
         </Card>

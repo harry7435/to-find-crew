@@ -4,7 +4,6 @@ import { MOBILE_TAB_BAR_PADDING } from '@/components/layout/MobileTabBar';
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import OrganizerBoard from '@/components/badminton/OrganizerBoard';
@@ -237,35 +236,28 @@ export default function SessionDetailPage() {
     }
   };
 
+  // 공유는 현황판(관전) 링크만 보낸다. 참가 초대는 QR 코드 · 초대 링크로 따로 한다.
   const shareSession = async () => {
-    if (session) {
-      const shareData = {
-        title: `🏸 ${session.name}`,
-        text: `배드민턴 번개 모임에 참가하세요!\n체육관: ${session.venue_name}\n접근코드: ${session.access_code}`,
-        url: window.location.href,
-      };
+    if (!session) return;
+    const url = `${window.location.origin}/badminton/${session.id}`;
 
-      if (navigator.share) {
-        try {
-          await navigator.share(shareData);
-        } catch (error) {
-          // 사용자가 취소한 경우 무시
-          if (error instanceof Error && error.name !== 'AbortError') {
-            fallbackShare();
-          }
+    if (navigator.share) {
+      try {
+        await navigator.share({ url });
+      } catch (error) {
+        // 사용자가 취소한 경우 무시
+        if (error instanceof Error && error.name !== 'AbortError') {
+          copyShareLink(url);
         }
-      } else {
-        fallbackShare();
       }
+    } else {
+      copyShareLink(url);
     }
   };
 
-  const fallbackShare = () => {
-    if (session) {
-      const text = `🏸 ${session.name}\n체육관: ${session.venue_name}\n접근코드: ${session.access_code}\n${window.location.href}`;
-      navigator.clipboard.writeText(text);
-      toast.success('공유 정보가 복사되었습니다!');
-    }
+  const copyShareLink = (url: string) => {
+    navigator.clipboard.writeText(url);
+    toast.success('현황판 링크가 복사되었습니다!');
   };
 
   const getStatusBadge = (status: string) => {
@@ -322,17 +314,17 @@ export default function SessionDetailPage() {
     session.status !== 'completed' &&
     (session.session_participants ?? []).some((p) => p.user_id === user.id);
   const showOrganizerBoard = isOrganizer && !isViewOnly;
+  const showSpectatorBoard = session.status !== 'completed' && !showOrganizerBoard;
   // 알림 받기에서 로그인 참가자 본인 이름을 고정하는 데 쓴다. 이 시점에는 위의 authLoading 가드를 지났으므로
   // user 가 확정돼 있다 (CLAUDE.md의 useAuth() loading race).
   const myParticipantId = (user && session.session_participants?.find((p) => p.user_id === user.id)?.id) ?? null;
 
   return (
     <>
-      {/* 보드가 렌더될 때만 하단 탭 바 여백을 둔다 (종료된 모임엔 바가 없다). 보드 뒤의 게스트 카드까지 가리지 않도록 바깥 래퍼에 둔다. */}
+      {/* 보드가 렌더될 때만 하단 탭 바 여백을 둔다 (종료된 모임엔 바가 없다). 보드 뒤에 오는 내용까지 가리지 않도록 바깥 래퍼에 둔다. */}
+      {/* 높이 고정은 화면이 충분히 높을 때만(board-fit, globals.css). 낮은 화면·확대 시엔 페이지 전체가 스크롤된다. */}
       <div
-        className={`flex flex-col gap-3 px-4 sm:px-6 lg:px-8 py-4 md:h-[calc(100vh-4rem)] md:overflow-hidden ${
-          session.status !== 'completed' ? MOBILE_TAB_BAR_PADDING : ''
-        }`}
+        className={`flex flex-col gap-3 px-4 sm:px-6 lg:px-8 py-4 board-fit:h-[calc(100vh-4rem)] board-fit:overflow-hidden ${session.status !== 'completed' ? MOBILE_TAB_BAR_PADDING : ''}`}
       >
         {/* 헤더 + 번개 모임 정보 요약 (한 줄로 축소) */}
         <div className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-white px-3 py-2">
@@ -354,26 +346,29 @@ export default function SessionDetailPage() {
           </span>
 
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={copyAccessCode} className="font-mono text-xs">
-              <Copy className="h-3.5 w-3.5 mr-1" />
-              {session.access_code}
-            </Button>
+            {/* 초대(코드·QR·공유)는 운영진 몫이다. 관전자 화면에는 보는 기능만 둔다. */}
             {isOrganizer && (
-              <Link href={`/badminton/edit/${session.id}`}>
-                <Button variant="outline" size="sm" className="cursor-pointer text-xs">
-                  <Settings className="h-3.5 w-3.5 mr-1" />
-                  모임 관리
+              <>
+                <Button variant="outline" size="sm" onClick={copyAccessCode} className="font-mono text-xs">
+                  <Copy className="h-3.5 w-3.5 mr-1" />
+                  {session.access_code}
                 </Button>
-              </Link>
+                <Link href={`/badminton/edit/${session.id}`}>
+                  <Button variant="outline" size="sm" className="cursor-pointer text-xs">
+                    <Settings className="h-3.5 w-3.5 mr-1" />
+                    모임 관리
+                  </Button>
+                </Link>
+                <Button variant="outline" size="sm" onClick={() => setShowQRCode(true)} className="text-xs">
+                  <QrCode className="h-3.5 w-3.5 mr-1" />
+                  QR 코드
+                </Button>
+                <Button variant="outline" size="sm" onClick={shareSession} className="text-xs">
+                  <Share2 className="h-3.5 w-3.5 mr-1" />
+                  공유
+                </Button>
+              </>
             )}
-            <Button variant="outline" size="sm" onClick={() => setShowQRCode(true)} className="text-xs">
-              <QrCode className="h-3.5 w-3.5 mr-1" />
-              QR 코드
-            </Button>
-            <Button variant="outline" size="sm" onClick={shareSession} className="text-xs">
-              <Share2 className="h-3.5 w-3.5 mr-1" />
-              공유
-            </Button>
             {canLeave && (
               <Button
                 variant="outline"
@@ -389,24 +384,24 @@ export default function SessionDetailPage() {
           </div>
         </div>
 
-        {/* 게임 관리 (운영진) / 실시간 현황판 (그 외 전원, 운영진의 보기 전용 모드) */}
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-y-1">
-          <h2 className="text-lg font-semibold">{showOrganizerBoard ? '게임 관리' : '실시간 현황판'}</h2>
-          {isOrganizer && session.status !== 'completed' && (
-            <div className="flex items-center gap-1">
-              <Button size="sm" variant="ghost" onClick={() => setIsViewOnly((prev) => !prev)}>
-                {isViewOnly ? <Settings className="h-4 w-4 mr-1" /> : <Eye className="h-4 w-4 mr-1" />}
-                {isViewOnly ? '게임 관리로 돌아가기' : '현황판 보기'}
-              </Button>
-              {!isViewOnly && (
+        {/* 게임 관리 제목 줄. 현황판은 공간을 아끼려고 제목 · 알림 · 게임 기록을 보드 안 한 줄에 함께 그린다. */}
+        {!showSpectatorBoard && (
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-y-1">
+            <h2 className="text-lg font-semibold">{showOrganizerBoard ? '게임 관리' : '실시간 현황판'}</h2>
+            {showOrganizerBoard && session.status !== 'completed' && (
+              <div className="flex items-center gap-1">
+                <Button size="sm" variant="ghost" onClick={() => setIsViewOnly(true)}>
+                  <Eye className="h-4 w-4 mr-1" />
+                  현황판 보기
+                </Button>
                 <Button size="sm" variant="ghost" onClick={() => setIsMoreSheetOpen(true)}>
                   <History className="h-4 w-4 mr-1" />
                   게임 기록 · 초기화
                 </Button>
-              )}
-            </div>
-          )}
-        </div>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="md:flex-1 md:min-h-0 md:overflow-hidden">
           {session.status === 'completed' ? (
@@ -420,30 +415,20 @@ export default function SessionDetailPage() {
               onMoreSheetOpenChange={setIsMoreSheetOpen}
             />
           ) : (
-            <SpectatorBoard sessionId={session.id} myParticipantId={myParticipantId} />
+            <SpectatorBoard
+              sessionId={session.id}
+              myParticipantId={myParticipantId}
+              headerExtra={
+                isOrganizer && (
+                  <Button size="sm" variant="ghost" onClick={() => setIsViewOnly(false)}>
+                    <Settings className="h-4 w-4 mr-1" />
+                    게임 관리로 돌아가기
+                  </Button>
+                )
+              }
+            />
           )}
         </div>
-
-        {/* 게스트 사용자 안내 */}
-        {!user && (
-          <Card className="shrink-0 border-blue-200 bg-blue-50">
-            <CardContent className="pt-6">
-              <div className="text-center space-y-3">
-                <p className="text-sm text-blue-800">
-                  💡 <strong>게스트로 볼 수 있습니다</strong>
-                </p>
-                <p className="text-xs text-blue-600">
-                  로그인하시면 참가 취소, 프로필 관리 등 더 많은 기능을 사용할 수 있습니다.
-                </p>
-                <Link href="/auth/login">
-                  <Button size="sm" variant="outline" className="mt-2 cursor-pointer">
-                    로그인하기
-                  </Button>
-                </Link>
-              </div>
-            </CardContent>
-          </Card>
-        )}
       </div>
 
       {/* QR 코드 다이얼로그 */}
@@ -471,12 +456,12 @@ export default function SessionDetailPage() {
         </DialogContent>
       </Dialog>
 
-      {/* 사용자 정보 입력 모달 (로그인한 사용자만) */}
+      {/* 사용자 정보 입력 모달 (로그인한 참가자만 — 관전만 하러 온 사람에게 게임 정보를 묻지 않는다) */}
       {user && (
         <UserInfoModal
           // 이메일 가입자가 초대 링크로 처음 들어오면 온보딩 모달과 동시에 뜰 수 있다.
           // 온보딩을 먼저 보여주고, 끝나거나 닫히면 이어서 띄운다.
-          isOpen={showUserInfoModal && !emailOnboarding.isPending}
+          isOpen={showUserInfoModal && !emailOnboarding.isPending && !!myParticipantId}
           onClose={() => setShowUserInfoModal(false)}
           onSubmit={handleUserInfoSubmit}
           isLoading={isUpdatingProfile}

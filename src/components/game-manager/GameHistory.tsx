@@ -13,7 +13,8 @@ const UNKNOWN_PLAYER: Player = { id: 'unknown', name: '알 수 없음', status: 
 interface GameHistoryProps {
   games: GameRecord[];
   players: Player[];
-  onRemoveGame: (id: string) => void;
+  /** 없으면 읽기 전용(현황판) — 삭제 버튼을 숨긴다. */
+  onRemoveGame?: (id: string) => void;
 }
 
 export default function GameHistory({ games, players, onRemoveGame }: GameHistoryProps) {
@@ -54,7 +55,7 @@ export default function GameHistory({ games, players, onRemoveGame }: GameHistor
     return (
       <div className="text-center py-8 text-gray-500">
         <p>아직 확정된 게임이 없습니다</p>
-        <p className="text-sm mt-2">팀을 뽑고 확정해주세요</p>
+        {onRemoveGame && <p className="text-sm mt-2">팀을 뽑고 확정해주세요</p>}
       </div>
     );
   }
@@ -84,15 +85,17 @@ export default function GameHistory({ games, players, onRemoveGame }: GameHistor
 
           return (
             <div key={game.id} className="border rounded-lg p-3 hover:shadow-md transition-shadow relative">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="absolute top-1 right-1"
-                onClick={() => onRemoveGame(game.id)}
-              >
-                <X className="h-4 w-4" />
-              </Button>
-              <div className="flex items-center justify-between mb-2 pr-8">
+              {onRemoveGame && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="absolute top-1 right-1"
+                  onClick={() => onRemoveGame(game.id)}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              )}
+              <div className={`flex items-center justify-between mb-2 ${onRemoveGame ? 'pr-8' : ''}`}>
                 <Badge variant="outline">Game #{gameNumber}</Badge>
                 <span className="text-xs text-gray-500">{date}</span>
               </div>

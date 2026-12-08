@@ -5,21 +5,21 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { ArrowLeft, ChevronDown, Plus, UserPlus } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useGameManager, Player } from '@/hooks/useGameManager';
 import { useReadyFlags } from '@/hooks/useReadyFlags';
 import PlayerAddModal from '@/components/game-manager/PlayerAddModal';
-import PlayerList, { AttendanceFilter } from '@/components/game-manager/PlayerList';
+import PlayerList, { PlayerPoolActions, AttendanceFilter } from '@/components/game-manager/PlayerList';
 import PlayerEditModal from '@/components/game-manager/PlayerEditModal';
 import AttendancePickerModal from '@/components/game-manager/AttendancePickerModal';
-import TeamPicker from '@/components/game-manager/TeamPicker';
+import TeamPickActions from '@/components/game-manager/TeamPickActions';
 import CustomTeamPicker from '@/components/game-manager/CustomTeamPicker';
 import GameHistory from '@/components/game-manager/GameHistory';
 import CourtManager from '@/components/game-manager/CourtManager';
 import GameQueue from '@/components/game-manager/GameQueue';
 import { useArrivalHighlight, samePlayerSet } from '@/hooks/useArrivalHighlight';
-import { randomTeamPicker } from '@/utils/smartTeamPicker';
+import { useTeamPickSelection } from '@/hooks/useTeamPickSelection';
 import MigrateBanner from '@/components/game-manager/MigrateBanner';
 import MigrateModal from '@/components/game-manager/MigrateModal';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -62,11 +62,7 @@ export default function GameManagerPage() {
     isLoading,
   } = useGameManager();
   const { readyIds, toggleReady, removeReady, clearReady, pruneReady } = useReadyFlags('game-manager-ready');
-  const [pickedPlayers, setPickedPlayers] = useState<[Player, Player, Player, Player] | null>(null);
   const [editingPlayer, setEditingPlayer] = useState<Player | null>(null);
-  const [isCustomPicking, setIsCustomPicking] = useState(false);
-  const [selectedPlayers, setSelectedPlayers] = useState<Player[]>([]);
-  const [isEditingCustomPick, setIsEditingCustomPick] = useState(false);
   const [isAttendancePickerOpen, setIsAttendancePickerOpen] = useState(false);
   const [isAddingCourt, setIsAddingCourt] = useState(false);
   const [isAddPlayerModalOpen, setIsAddPlayerModalOpen] = useState(false);
@@ -117,6 +113,19 @@ export default function GameManagerPage() {
 
   // 대기 게임에 속한 선수 — 직접 선택에서 중복 대기를 막는다
   const queuedPlayerIds = useMemo(() => new Set(queue.flatMap((q) => q.playerIds)), [queue]);
+  const {
+    selectedPlayers,
+    setSelectedPlayers,
+    isEditingSelection: isEditingCustomPick,
+    setIsEditingSelection: setIsEditingCustomPick,
+    includePlaying,
+    setIncludePlaying,
+    isRandomResult,
+    randomDisabled,
+    randomPick: handleRandomPick,
+    reset: resetPick,
+    dropPlayers: dropPickedPlayers,
+  } = useTeamPickSelection(players, queuedPlayerIds);
 
   const playerGameCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -167,46 +176,11 @@ export default function GameManagerPage() {
         removePlayer(id);
         removeReady(id);
         toast.success('선수가 삭제되었습니다');
-        if (pickedPlayers) {
-          const allPickedIds = pickedPlayers.map((p) => p.id);
-          if (allPickedIds.includes(id)) {
-            setPickedPlayers(null);
-          }
-        }
+        dropPickedPlayers([id]);
       }
     },
-    [players, removePlayer, removeReady, pickedPlayers, confirm],
+    [players, removePlayer, removeReady, dropPickedPlayers, confirm],
   );
-
-  const handleRandomPickTeams = useCallback(() => {
-    const activePlayers = players.filter((p) => p.status === 'active');
-    if (activePlayers.length < 4) {
-      toast.error('최소 4명의 활성 선수가 필요합니다');
-      return;
-    }
-
-    try {
-      const selectedPlayers = randomTeamPicker(players);
-      setPickedPlayers(selectedPlayers);
-    } catch (error) {
-      console.error('Player picking error:', error);
-      toast.error(error instanceof Error ? error.message : '선수를 뽑는데 실패했습니다');
-    }
-  }, [players]);
-
-  const handleConfirmGame = useCallback(() => {
-    if (!pickedPlayers) return;
-
-    const playerIds = pickedPlayers.map((p) => p.id) as [string, string, string, string];
-    if (!enqueueGame(playerIds)) {
-      toast.error('이미 대기열에 있는 선수가 있습니다');
-      return;
-    }
-
-    setPendingEnqueue(playerIds);
-    setPickedPlayers(null);
-    setIsCustomPicking(false);
-  }, [pickedPlayers, enqueueGame]);
 
   const handleAssignQueueToCourt = useCallback(
     (queueItemId: string, courtId: string) => {
@@ -314,23 +288,9 @@ export default function GameManagerPage() {
     [courts, moveCourtGame],
   );
 
-  const handleRejectPick = useCallback(() => {
-    handleRandomPickTeams();
-  }, [handleRandomPickTeams]);
-
-  const handleCancelPick = useCallback(() => {
-    setPickedPlayers(null);
-  }, []);
-
-  const handleStartCustomPicking = useCallback(() => {
-    setSelectedPlayers([]);
-    setIsEditingCustomPick(false);
-    setIsCustomPicking(true);
-  }, []);
-
-  // 직접 고른 4명은 선택 화면이 이미 코트 박스 미리보기로 보여주므로, 랜덤 뽑기처럼 결과 확인
-  // 단계를 한 번 더 거치지 않고 확정 한 번으로 대기열에 넣는다.
-  const handleCustomConfirm = useCallback(() => {
+  // 직접 고른 4명이든 랜덤으로 채운 4명이든 선택 화면이 이미 코트 박스 미리보기로 보여주므로,
+  // 결과 확인 단계를 한 번 더 거치지 않고 확정 한 번으로 대기열에 넣는다.
+  const handleConfirmPick = useCallback(() => {
     if (selectedPlayers.length !== 4) return;
     const playerIds = selectedPlayers.map((p) => p.id) as [string, string, string, string];
     if (!enqueueGame(playerIds)) {
@@ -338,18 +298,8 @@ export default function GameManagerPage() {
       return;
     }
     setPendingEnqueue(playerIds);
-    setIsCustomPicking(false);
-    setPickedPlayers(null);
-    setSelectedPlayers([]);
-    setIsEditingCustomPick(false);
-  }, [selectedPlayers, enqueueGame]);
-
-  const handleCustomCancel = useCallback(() => {
-    setIsCustomPicking(false);
-    setPickedPlayers(null);
-    setSelectedPlayers([]);
-    setIsEditingCustomPick(false);
-  }, []);
+    resetPick();
+  }, [selectedPlayers, enqueueGame, resetPick]);
 
   const handleEditPlayer = useCallback((player: Player) => {
     setEditingPlayer(player);
@@ -372,18 +322,13 @@ export default function GameManagerPage() {
       if (newStatus === 'resting') {
         updatePlayer(id, { status: 'resting', pinned: false, waitingSince: null });
         toast.success(`${player.name} 선수가 휴식 상태로 변경되었습니다`);
-        if (pickedPlayers) {
-          const allPickedIds = pickedPlayers.map((p) => p.id);
-          if (allPickedIds.includes(id)) {
-            setPickedPlayers(null);
-          }
-        }
+        dropPickedPlayers([id]);
       } else {
         updatePlayer(id, { status: 'active', waitingSince: new Date().toISOString() });
         toast.success(`${player.name} 선수가 활성 상태로 변경되었습니다`);
       }
     },
-    [players, updatePlayer, pickedPlayers],
+    [players, updatePlayer, dropPickedPlayers],
   );
 
   const handleTogglePinned = useCallback(
@@ -404,12 +349,8 @@ export default function GameManagerPage() {
       } else {
         toast.success(`${player.name} 선수의 필수 포함이 해제되었습니다`);
       }
-
-      if (pickedPlayers) {
-        setPickedPlayers(null);
-      }
     },
-    [players, updatePlayer, pickedPlayers],
+    [players, updatePlayer],
   );
 
   const handleToggleAttending = useCallback(
@@ -421,20 +362,18 @@ export default function GameManagerPage() {
         return;
       }
       setAttending(id, !player.attending);
-      if (pickedPlayers?.some((p) => p.id === id)) {
-        setPickedPlayers(null);
-      }
+      dropPickedPlayers([id]);
     },
-    [players, setAttending, pickedPlayers],
+    [players, setAttending, dropPickedPlayers],
   );
 
   const handleBulkAttending = useCallback(
     (attendingIds: string[]) => {
       setAttendingBulk(attendingIds);
       toast.success(`오늘 참석자 ${attendingIds.length}명이 설정되었습니다`);
-      setPickedPlayers(null);
+      resetPick();
     },
-    [setAttendingBulk],
+    [setAttendingBulk, resetPick],
   );
 
   const handleRemoveGame = useCallback(
@@ -487,10 +426,10 @@ export default function GameManagerPage() {
     ) {
       resetPlayers();
       resetGames();
-      setPickedPlayers(null);
+      resetPick();
       toast.success('선수 목록이 초기화되었습니다');
     }
-  }, [players.length, resetPlayers, resetGames, confirm]);
+  }, [players.length, resetPlayers, resetGames, confirm, resetPick]);
 
   const handleResetPlayerStates = useCallback(async () => {
     if (players.length === 0) {
@@ -524,7 +463,6 @@ export default function GameManagerPage() {
         }
       });
       clearReady();
-      setPickedPlayers(null);
       toast.success('선수 상태가 초기화되었습니다');
     }
   }, [players, updatePlayer, readyIds, clearReady, confirm]);
@@ -541,10 +479,10 @@ export default function GameManagerPage() {
       })
     ) {
       setAttendingBulk([]);
-      setPickedPlayers(null);
+      resetPick();
       toast.success('참석이 모두 해제되었습니다');
     }
-  }, [players, setAttendingBulk, confirm]);
+  }, [players, setAttendingBulk, confirm, resetPick]);
 
   if (isLoading) {
     return (
@@ -607,19 +545,6 @@ export default function GameManagerPage() {
                   )}
                 </CardTitle>
                 <div className="flex items-center gap-1 shrink-0">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="hidden md:inline-flex"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!openSections.playerList) toggleSection('playerList');
-                      setIsAddPlayerModalOpen(true);
-                    }}
-                  >
-                    <UserPlus className="h-3.5 w-3.5 mr-1" />
-                    선수 등록
-                  </Button>
                   <ChevronDown
                     className={`h-4 w-4 text-gray-500 transition-transform duration-200 max-md:hidden ${openSections.playerList ? 'rotate-180' : ''}`}
                   />
@@ -629,15 +554,13 @@ export default function GameManagerPage() {
           </CollapsibleTrigger>
           <CollapsibleContent forceMount className={COLLAPSIBLE_MOBILE_OPEN}>
             <CardContent className="pt-0">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setIsAddPlayerModalOpen(true)}
-                className="w-full mb-3 md:hidden"
-              >
-                <UserPlus className="h-3.5 w-3.5 mr-1" />
-                선수 등록
-              </Button>
+              <PlayerPoolActions
+                players={players}
+                filter={attendanceFilter}
+                onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
+                onAddPlayerClick={() => setIsAddPlayerModalOpen(true)}
+                className="mb-3"
+              />
               <PlayerList
                 players={players}
                 onRemovePlayer={handleRemovePlayer}
@@ -672,38 +595,18 @@ export default function GameManagerPage() {
                 <CardTitle className="text-base md:text-lg">팀 뽑기</CardTitle>
                 <div className="flex items-center gap-2 shrink-0">
                   <div className="hidden md:flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                    {isCustomPicking ? (
-                      <>
-                        <Button size="sm" onClick={handleCustomConfirm} disabled={selectedPlayers.length !== 4}>
-                          확정
-                        </Button>
-                        {selectedPlayers.length === 4 && !isEditingCustomPick && (
-                          <Button size="sm" variant="outline" onClick={() => setIsEditingCustomPick(true)}>
-                            다시 선택
-                          </Button>
-                        )}
-                        <Button size="sm" variant="outline" onClick={handleCustomCancel}>
-                          취소
-                        </Button>
-                      </>
-                    ) : (
-                      pickedPlayers && (
-                        <>
-                          <Button size="sm" onClick={handleConfirmGame}>
-                            확정
-                          </Button>
-                          <Button size="sm" variant="outline" onClick={handleRejectPick}>
-                            다시 뽑기
-                          </Button>
-                          <Button size="sm" variant="outline" onClick={handleStartCustomPicking}>
-                            직접 선택
-                          </Button>
-                          <Button size="sm" variant="outline" onClick={handleCancelPick}>
-                            취소
-                          </Button>
-                        </>
-                      )
-                    )}
+                    <TeamPickActions
+                      size="sm"
+                      className="flex items-center gap-2"
+                      isComplete={selectedPlayers.length === 4}
+                      isEditingSelection={isEditingCustomPick}
+                      isRandomResult={isRandomResult}
+                      randomDisabled={randomDisabled}
+                      onConfirm={handleConfirmPick}
+                      onRandomPick={handleRandomPick}
+                      onEditSelection={() => setIsEditingCustomPick(true)}
+                      onCancel={resetPick}
+                    />
                   </div>
                   <ChevronDown
                     className={`h-4 w-4 text-gray-500 transition-transform duration-200 max-md:hidden ${openSections.teamPicker ? 'rotate-180' : ''}`}
@@ -714,32 +617,23 @@ export default function GameManagerPage() {
           </CollapsibleTrigger>
           <CollapsibleContent forceMount className={COLLAPSIBLE_MOBILE_OPEN}>
             <CardContent className="pt-0">
-              {isCustomPicking ? (
-                <CustomTeamPicker
-                  players={players}
-                  games={games}
-                  selectedPlayers={selectedPlayers}
-                  onSelectedPlayersChange={setSelectedPlayers}
-                  onConfirm={handleCustomConfirm}
-                  onCancel={handleCustomCancel}
-                  isEditingSelection={isEditingCustomPick}
-                  onEditingSelectionChange={setIsEditingCustomPick}
-                  queuedPlayerIds={queuedPlayerIds}
-                />
-              ) : (
-                <TeamPicker
-                  players={players}
-                  games={games}
-                  pickedPlayers={pickedPlayers}
-                  onRandomPick={handleRandomPickTeams}
-                  onConfirm={handleConfirmGame}
-                  onReject={handleRejectPick}
-                  onCustomPick={handleStartCustomPicking}
-                  onCancelPick={handleCancelPick}
-                  onReorderPickedPlayers={setPickedPlayers}
-                  onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
-                />
-              )}
+              <CustomTeamPicker
+                players={players}
+                games={games}
+                selectedPlayers={selectedPlayers}
+                onSelectedPlayersChange={setSelectedPlayers}
+                onConfirm={handleConfirmPick}
+                onCancel={resetPick}
+                onRandomPick={handleRandomPick}
+                isRandomResult={isRandomResult}
+                randomDisabled={randomDisabled}
+                includePlaying={includePlaying}
+                onIncludePlayingChange={setIncludePlaying}
+                onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
+                isEditingSelection={isEditingCustomPick}
+                onEditingSelectionChange={setIsEditingCustomPick}
+                queuedPlayerIds={queuedPlayerIds}
+              />
             </CardContent>
           </CollapsibleContent>
         </Card>

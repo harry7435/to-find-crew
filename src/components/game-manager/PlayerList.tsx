@@ -39,8 +39,6 @@ interface PlayerListProps {
   onTogglePinned: (id: string) => void;
   onToggleAttending: (id: string) => void;
   onOpenAttendancePicker: () => void;
-  /** 인원 관리 모달 진입점. 없으면(체험판) 버튼을 숨긴다. */
-  onOpenRosterManage?: () => void;
   /** 등록된 선수가 0명일 때 빈 상태에서 등록 진입점을 연다. 보드와 체험판 모두 등록 모달. */
   onAddPlayerClick: () => void;
   filter: AttendanceFilter;
@@ -50,6 +48,10 @@ interface PlayerListProps {
   /** 대기열 게임에 들어 있는 선수 id. 게임중 선수에게 '다음 대기' 배지를 단다. */
   queuedPlayerIds?: Set<string>;
   onToggleReady: (id: string) => void;
+  /** 화면 높이에 고정된 보드(OrganizerBoard) 안에 있는지. true면 데스크톱에서 고정이 풀린 낮은 화면일 때
+   *  목록이 끝없이 길어지지 않도록 높이를 제한한다. 고정된 상태(board-fit)에선 칸 높이를 그대로 채운다.
+   *  CustomTeamPicker의 boundedOnDesktop과 같은 약속이다. */
+  boundedOnDesktop?: boolean;
 }
 
 function getSkillLevelColor(level: string): string {
@@ -82,6 +84,54 @@ function getGenderColor(gender?: 'male' | 'female'): string {
   return 'text-gray-400';
 }
 
+interface PlayerPoolActionsProps {
+  players: Player[];
+  filter: AttendanceFilter;
+  onOpenAttendancePicker: () => void;
+  /** 없으면(체험판) 인원 관리 버튼을 숨긴다. */
+  onOpenRosterManage?: () => void;
+  onAddPlayerClick: () => void;
+  className?: string;
+}
+
+/** 인원 풀 상단 액션 줄: [참석자 선택] [인원 관리] [선수 등록].
+ *  목록 안 빈 상태에 같은 동작의 가운데 버튼이 있으면 이 줄에선 숨겨 중복을 없앤다. */
+export function PlayerPoolActions({
+  players,
+  filter,
+  onOpenAttendancePicker,
+  onOpenRosterManage,
+  onAddPlayerClick,
+  className = '',
+}: PlayerPoolActionsProps) {
+  const attendingCount = players.filter((p) => p.attending).length;
+  const absentCount = players.length - attendingCount;
+  const hideAttendance = filter === 'attending' && attendingCount === 0 && absentCount > 0;
+  const hideAdd = players.length === 0;
+  return (
+    <div className={`flex items-center justify-end gap-1.5 ${className}`}>
+      {!hideAttendance && (
+        <Button size="sm" variant="outline" onClick={onOpenAttendancePicker} className="text-xs px-2.5">
+          <ListChecks className="h-3.5 w-3.5 mr-1" />
+          참석자 선택
+        </Button>
+      )}
+      {onOpenRosterManage && (
+        <Button size="sm" variant="outline" onClick={onOpenRosterManage} className="text-xs px-2.5">
+          <Users className="h-3.5 w-3.5 mr-1" />
+          인원 관리
+        </Button>
+      )}
+      {!hideAdd && (
+        <Button size="sm" variant="outline" onClick={onAddPlayerClick} className="text-xs px-2.5">
+          <UserPlus className="h-3.5 w-3.5 mr-1" />
+          선수 등록
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export default function PlayerList({
   players,
   onRemovePlayer,
@@ -90,7 +140,6 @@ export default function PlayerList({
   onTogglePinned,
   onToggleAttending,
   onOpenAttendancePicker,
-  onOpenRosterManage,
   onAddPlayerClick,
   filter,
   onFilterChange,
@@ -98,6 +147,7 @@ export default function PlayerList({
   readyIds,
   queuedPlayerIds,
   onToggleReady,
+  boundedOnDesktop = false,
 }: PlayerListProps) {
   const now = useTicker();
   const [sort, setSort] = useState<SortOption>('name');
@@ -132,22 +182,8 @@ export default function PlayerList({
 
   return (
     <div className="flex flex-col gap-3 md:h-full md:min-h-0">
-      {/* 상단 컨트롤 (고정) */}
-      <div className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
-        <span>
-          대기중 <b className="text-blue-600 font-semibold">{waitingCount}명</b>
-        </span>
-        <span>
-          게임중 <b className="text-gray-900 font-semibold">{playingCount}명</b>
-        </span>
-        {queuedCount > 0 && (
-          <span>
-            대기열 <b className="text-purple-600 font-semibold">{queuedCount}명</b>
-          </span>
-        )}
-      </div>
-
-      <div className="shrink-0 flex flex-wrap items-center gap-2">
+      {/* 상단 컨트롤 (고정): 필터 + 현황 카운트 한 줄 */}
+      <div className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex rounded-md border border-gray-200 overflow-hidden text-xs">
           {(['all', 'attending', 'absent'] as const).map((f) => (
             <button
@@ -165,16 +201,19 @@ export default function PlayerList({
             </button>
           ))}
         </div>
-        <Button size="sm" variant="outline" onClick={onOpenAttendancePicker} className="text-xs">
-          <ListChecks className="h-3.5 w-3.5 mr-1" />
-          오늘 참석자 선택
-        </Button>
-        {onOpenRosterManage && (
-          <Button size="sm" variant="outline" onClick={onOpenRosterManage} className="text-xs">
-            <Users className="h-3.5 w-3.5 mr-1" />
-            인원 관리
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
+          <span>
+            대기중 <b className="text-blue-600 font-semibold">{waitingCount}명</b>
+          </span>
+          <span>
+            게임중 <b className="text-gray-900 font-semibold">{playingCount}명</b>
+          </span>
+          {queuedCount > 0 && (
+            <span>
+              대기열 <b className="text-purple-600 font-semibold">{queuedCount}명</b>
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="shrink-0 flex flex-wrap items-center gap-2 text-xs">
@@ -210,8 +249,7 @@ export default function PlayerList({
         </div>
       ) : sortedPlayers.length === 0 && filter === 'attending' && absentCount > 0 ? (
         // 코드로 참가한 사람은 미참석으로 들어오므로, 첫 화면이 "0명"으로 막히지 않게 참석 처리로 바로 안내한다.
-        <div className="flex flex-col items-center gap-3 py-6 text-center text-gray-500">
-          <p className="text-sm">신청자 {absentCount}명이 있어요. 오늘 온 사람을 참석 처리해야 팀 뽑기에 들어가요</p>
+        <div className="flex flex-col items-center gap-3 py-10 text-center text-gray-500">
           <Button size="sm" onClick={onOpenAttendancePicker}>
             <ListChecks className="h-3.5 w-3.5 mr-1" />
             참석자 선택
@@ -222,7 +260,11 @@ export default function PlayerList({
       ) : (
         // content-start 필수 — md 이상에서 flex-1로 높이를 확정받는데 grid의 align-content
         // 기본값이 stretch라, 행이 적으면 카드가 남는 세로 공간만큼 늘어져 버린다
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 content-start gap-2 md:flex-1 md:min-h-0 md:overflow-y-auto scroll-fade">
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 content-start gap-2 md:flex-1 md:min-h-0 md:overflow-y-auto scroll-fade ${
+            boundedOnDesktop ? 'md:max-h-[65vh] board-fit:max-h-none' : ''
+          }`}
+        >
           {sortedPlayers.map((player) => {
             const gameCount = gameCountsMap?.get(player.id) || 0;
             const isResting = player.status === 'resting';
