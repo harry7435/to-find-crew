@@ -29,6 +29,8 @@ export default function PushOptIn({ sessionId, players, myParticipantId }: PushO
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 기본은 오늘 참석자만. 운영진이 아직 참석 처리를 안 했으면 전체 명단에서 찾을 수 있게 펼친다.
+  const [showAllGuests, setShowAllGuests] = useState(false);
 
   // 브라우저 API는 마운트 후에만 읽는다 (SSR 결과와 어긋나지 않게).
   useEffect(() => {
@@ -49,11 +51,13 @@ export default function PushOptIn({ sessionId, players, myParticipantId }: PushO
   }, [sessionId]);
 
   const me = myParticipantId ? players.find((p) => p.id === myParticipantId) : undefined;
-  // 로그인 참가자는 본인으로만 받을 수 있다. 그 외에는 게스트 명단에서 고른다.
+  const guests = players.filter((p) => p.participantType === 'guest');
+  const hiddenGuestCount = guests.filter((p) => !p.attending).length;
+  // 로그인 참가자는 본인으로만 받을 수 있다. 그 외에는 게스트 명단(기본: 오늘 참석자)에서 고른다.
   const candidates: PushTarget[] = me
     ? [{ participantId: me.id, participantType: 'user', name: me.name }]
-    : players
-        .filter((p) => p.participantType === 'guest')
+    : guests
+        .filter((p) => showAllGuests || p.attending)
         .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
         .map((p) => ({ participantId: p.id, participantType: 'guest', name: p.name }));
 
@@ -130,6 +134,7 @@ export default function PushOptIn({ sessionId, players, myParticipantId }: PushO
         variant="outline"
         onClick={() => {
           setError(null);
+          setShowAllGuests(false);
           setIsSheetOpen(true);
         }}
       >
@@ -144,9 +149,12 @@ export default function PushOptIn({ sessionId, players, myParticipantId }: PushO
           </SheetHeader>
           <div className="px-4 pb-6 space-y-2">
             {error && <p className="text-sm text-red-600">{error}</p>}
+            {!me && !showAllGuests && <p className="text-xs text-gray-500">오늘 참석자</p>}
             {candidates.length === 0 ? (
               <p className="text-sm text-gray-500 text-center py-4">
-                선택할 수 있는 이름이 없어요. 운영진에게 명단 추가를 요청해 주세요
+                {!me && !showAllGuests && hiddenGuestCount > 0
+                  ? '아직 참석 처리된 이름이 없어요. 아래에서 전체 명단을 볼 수 있어요'
+                  : '선택할 수 있는 이름이 없어요. 운영진에게 명단 추가를 요청해 주세요'}
               </p>
             ) : (
               candidates.map((target) => (
@@ -161,6 +169,17 @@ export default function PushOptIn({ sessionId, players, myParticipantId }: PushO
                   {target.participantType === 'user' && <span className="ml-1 text-xs text-gray-500">(나)</span>}
                 </Button>
               ))
+            )}
+            {!me && !showAllGuests && hiddenGuestCount > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full text-gray-600"
+                disabled={isBusy}
+                onClick={() => setShowAllGuests(true)}
+              >
+                이름이 없나요? 전체 명단에서 찾기 ({hiddenGuestCount}명 더)
+              </Button>
             )}
           </div>
         </SheetContent>
