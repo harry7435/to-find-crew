@@ -5,12 +5,13 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { Clock, Users, X } from 'lucide-react';
+import { Clock, History, X } from 'lucide-react';
 import { useBoardSpectator } from '@/hooks/useBoardSpectator';
 import { useTicker } from '@/hooks/useTicker';
 import { formatElapsed } from '@/utils/formatElapsed';
 import { Player } from '@/hooks/useGameManager';
 import TeamCourtBox from '@/components/game-manager/TeamCourtBox';
+import GameHistory from '@/components/game-manager/GameHistory';
 import PushOptIn from '@/components/badminton/PushOptIn';
 import MobileTabBar from '@/components/layout/MobileTabBar';
 
@@ -84,8 +85,11 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
   const queuedPlayerIds = useMemo(() => new Set(queue.flatMap((q) => q.playerIds)), [queue]);
   const [isMoreSheetOpen, setIsMoreSheetOpen] = useState(false);
   // 모바일에서는 한 번에 한 섹션만 보여준다.
-  type SpectatorSection = 'courts' | 'queue' | 'waiting';
+  type SpectatorSection = 'courts' | 'queue' | 'waiting' | 'players';
   const [mobileTab, setMobileTab] = useState<SpectatorSection>('courts');
+  // 데스크톱 오른쪽 아래 카드는 대기 중 / 인원을 번갈아 보여준다. 둘 다 마운트해 두고 CSS로만 숨긴다.
+  type DesktopLowerView = 'waiting' | 'players';
+  const [desktopLowerView, setDesktopLowerView] = useState<DesktopLowerView>('waiting');
   // 참석자 명단 정렬 (저장하지 않음).
   type RosterSort = 'gamesAsc' | 'gamesDesc' | 'name';
   const [rosterSort, setRosterSort] = useState<RosterSort>('gamesAsc');
@@ -143,13 +147,41 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
       return byName;
     });
 
-  const recentGames = [...games].reverse();
-
   const attendingCount = players.filter((p) => p.attending).length;
   const playingCount = players.filter((p) => p.attending && p.status === 'playing').length;
 
   // 모바일에서 활성 탭이 아닌 섹션은 숨긴다.
   const mobileOnly = (s: SpectatorSection) => (mobileTab === s ? '' : 'max-md:hidden');
+  const desktopOnly = (v: DesktopLowerView) => (desktopLowerView === v ? '' : 'md:hidden');
+
+  const showPlayers = () => {
+    setMobileTab('players');
+    setDesktopLowerView('players');
+  };
+
+  // 데스크톱 전용 대기 중 / 인원 전환. 모바일은 하단 탭이 같은 역할을 한다.
+  const lowerViewToggle = (
+    <div className="flex rounded-md border border-gray-200 overflow-hidden text-xs max-md:hidden">
+      {(
+        [
+          ['waiting', '대기 중'],
+          ['players', '인원'],
+        ] as const
+      ).map(([value, label]) => (
+        <button
+          key={value}
+          type="button"
+          onClick={() => setDesktopLowerView(value)}
+          aria-pressed={desktopLowerView === value}
+          className={`px-3 py-1.5 whitespace-nowrap transition-colors ${
+            desktopLowerView === value ? 'bg-blue-500 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
+          }`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <div className="flex flex-col gap-3 md:h-full md:overflow-hidden">
@@ -170,14 +202,14 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
         <PushOptIn sessionId={sessionId} players={players} myParticipantId={myParticipantId} />
         <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setIsMoreSheetOpen(true)}>
-          <Users className="h-4 w-4 mr-1" />
-          오늘 참석자 · 게임 기록
+          <History className="h-4 w-4 mr-1" />
+          게임 기록 · 통계
         </Button>
       </div>
 
       <button
         type="button"
-        onClick={() => setIsMoreSheetOpen(true)}
+        onClick={showPlayers}
         className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-600 text-left hover:text-gray-900"
       >
         <span>
@@ -285,14 +317,17 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
             </CardContent>
           </Card>
 
-          <Card className={`gap-3 md:flex-1 md:min-h-0 ${mobileOnly('waiting')}`}>
+          <Card className={`gap-3 md:flex-1 md:min-h-0 ${mobileOnly('waiting')} ${desktopOnly('waiting')}`}>
             <CardHeader className="shrink-0 pb-3">
-              <CardTitle className="text-base md:text-lg">
-                대기 중
-                {waitingPlayers.length > 0 && (
-                  <span className="text-sm text-gray-500 ml-2">({waitingPlayers.length}명)</span>
-                )}
-              </CardTitle>
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base md:text-lg">
+                  대기 중
+                  {waitingPlayers.length > 0 && (
+                    <span className="text-sm text-gray-500 ml-2">({waitingPlayers.length}명)</span>
+                  )}
+                </CardTitle>
+                {lowerViewToggle}
+              </div>
             </CardHeader>
             <CardContent className="pt-0 md:flex-1 md:min-h-0 md:overflow-y-auto scroll-fade">
               {waitingPlayers.length === 0 ? (
@@ -314,17 +349,18 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
               )}
             </CardContent>
           </Card>
-        </div>
-      </div>
 
-      <Sheet open={isMoreSheetOpen} onOpenChange={setIsMoreSheetOpen}>
-        <SheetContent className="overflow-y-auto scroll-fade">
-          <SheetHeader>
-            <SheetTitle>오늘 참석자 · 게임 기록</SheetTitle>
-          </SheetHeader>
-          <div className="px-4 pb-6 space-y-6">
-            <div>
-              <h3 className="text-sm font-medium mb-2">오늘 참석자 ({rosterPlayers.length}명)</h3>
+          <Card className={`gap-3 md:flex-1 md:min-h-0 ${mobileOnly('players')} ${desktopOnly('players')}`}>
+            <CardHeader className="shrink-0 pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base md:text-lg">
+                  오늘 참석자
+                  <span className="text-sm text-gray-500 ml-2">({rosterPlayers.length}명)</span>
+                </CardTitle>
+                {lowerViewToggle}
+              </div>
+            </CardHeader>
+            <CardContent className="pt-0 md:flex-1 md:min-h-0 md:overflow-y-auto scroll-fade">
               <div className="flex flex-wrap items-center gap-2 text-xs mb-2">
                 <span className="text-gray-400 font-medium">정렬</span>
                 <div className="flex rounded-md border border-gray-200 overflow-hidden">
@@ -375,38 +411,18 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
                   ))}
                 </div>
               )}
-            </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
 
-            <div className="border-t pt-4">
-              <h3 className="text-sm font-medium mb-2">오늘 게임 기록 ({games.length})</h3>
-              {games.length === 0 ? (
-                <p className="text-sm text-gray-500 text-center py-4">아직 완료된 게임이 없습니다</p>
-              ) : (
-                <div className="space-y-2">
-                  {recentGames.map((game, index) => {
-                    const gameNumber = games.length - index;
-                    const date = new Date(game.confirmedAt).toLocaleString('ko-KR', {
-                      month: 'short',
-                      day: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    });
-                    return (
-                      <div key={game.id} className="border rounded-lg p-3">
-                        <div className="flex items-center justify-between mb-2">
-                          <Badge variant="outline">Game #{gameNumber}</Badge>
-                          <span className="text-xs text-gray-500">{date}</span>
-                        </div>
-                        <TeamCourtBox
-                          players={game.players.map(getPlayer) as [Player, Player, Player, Player]}
-                          size="compact"
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+      <Sheet open={isMoreSheetOpen} onOpenChange={setIsMoreSheetOpen}>
+        <SheetContent className="flex flex-col">
+          <SheetHeader className="shrink-0">
+            <SheetTitle>게임 기록 · 통계</SheetTitle>
+          </SheetHeader>
+          <div className="flex-1 min-h-0 overflow-y-auto scroll-fade px-4 pb-6">
+            <GameHistory games={games} players={players} />
           </div>
         </SheetContent>
       </Sheet>
@@ -420,6 +436,7 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
           },
           { key: 'queue', label: '대기열', badge: queue.length },
           { key: 'waiting', label: '대기 중', badge: waitingPlayers.length },
+          { key: 'players', label: '인원', badge: attendingCount },
         ]}
         active={mobileTab}
         onChange={(key) => setMobileTab(key as SpectatorSection)}
