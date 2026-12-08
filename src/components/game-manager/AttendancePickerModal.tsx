@@ -132,7 +132,11 @@ export default function AttendancePickerModal({ isOpen, onClose, players, onConf
         <div
           ref={chipRowRef}
           aria-label="선택한 참석자"
-          className="shrink-0 h-9 flex items-center gap-1.5 overflow-x-auto overflow-y-hidden whitespace-nowrap"
+          // 데스크톱의 가로 스크롤바가 고정 높이 안쪽을 차지해 칩 위아래가 잘렸다 — 스크롤바를 숨기고 휠로 가로 스크롤한다.
+          onWheel={(e) => {
+            if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
+          }}
+          className="shrink-0 h-9 flex items-center gap-1.5 overflow-x-auto overflow-y-hidden whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {selectedPlayers.length === 0 ? (
             <span className="text-xs text-gray-400">선택한 참석자가 여기에 모여요</span>
