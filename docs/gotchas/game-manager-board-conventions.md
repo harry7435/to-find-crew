@@ -14,7 +14,9 @@
   site depends on the same value.
 - **`boundedOnDesktop` (`CustomTeamPicker.tsx`) is a related but distinct convention — layout-budget
   delegation, not shared state.** It tells the child whether an ancestor (`OrganizerBoard`'s
-  fixed-viewport `md:` dashboard) has already given its tab a fixed height to fill and scroll within
+  fixed-viewport dashboard — fixed only at `board-fit:` (`md` + tall screen), so the bounded-mode
+  `max-h-none` override is `board-fit:max-h-none` and the `max-h-[55vh]` cap still applies when the
+  page is unlocked) has already given its tab a fixed height to fill and scroll within
   (`true`), vs. the child sitting on an ordinary unbounded page like `/game-manager` and needing to
   self-limit its own scroll height via `max-h-[55vh]` (`false`, the default). Any new board
   sub-component embedded in both the fixed-viewport `OrganizerBoard` dashboard and a normal-scrolling

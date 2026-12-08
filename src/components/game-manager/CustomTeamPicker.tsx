@@ -240,7 +240,7 @@ export default function CustomTeamPicker({
             </div>
           </div>
           <div
-            className={`px-4 pb-3 max-h-[55vh] overflow-y-auto scroll-fade ${b ? 'md:max-h-none md:flex-1 md:min-h-0' : ''}`}
+            className={`px-4 pb-3 max-h-[55vh] overflow-y-auto scroll-fade ${b ? 'board-fit:max-h-none md:flex-1 md:min-h-0' : ''}`}
           >
             {activePlayers.length === 0 && playingPlayers.length === 0 ? (
               <p className="text-sm text-gray-500 text-center py-4">활성 선수가 없습니다</p>

@@ -322,13 +322,9 @@ export default function SessionDetailPage() {
   return (
     <>
       {/* 보드가 렌더될 때만 하단 탭 바 여백을 둔다 (종료된 모임엔 바가 없다). 보드 뒤에 오는 내용까지 가리지 않도록 바깥 래퍼에 둔다. */}
+      {/* 높이 고정은 화면이 충분히 높을 때만(board-fit, globals.css). 낮은 화면·확대 시엔 페이지 전체가 스크롤된다. */}
       <div
-        className={`flex flex-col gap-3 px-4 sm:px-6 lg:px-8 py-4 ${
-          // 현황판은 화면이 충분히 높을 때만 높이를 고정한다(board-fit, globals.css).
-          showSpectatorBoard
-            ? 'board-fit:h-[calc(100vh-4rem)] board-fit:overflow-hidden'
-            : 'md:h-[calc(100vh-4rem)] md:overflow-hidden'
-        } ${session.status !== 'completed' ? MOBILE_TAB_BAR_PADDING : ''}`}
+        className={`flex flex-col gap-3 px-4 sm:px-6 lg:px-8 py-4 board-fit:h-[calc(100vh-4rem)] board-fit:overflow-hidden ${session.status !== 'completed' ? MOBILE_TAB_BAR_PADDING : ''}`}
       >
         {/* 헤더 + 번개 모임 정보 요약 (한 줄로 축소) */}
         <div className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-white px-3 py-2">
