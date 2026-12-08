@@ -50,6 +50,10 @@ interface PlayerListProps {
   /** 대기열 게임에 들어 있는 선수 id. 게임중 선수에게 '다음 대기' 배지를 단다. */
   queuedPlayerIds?: Set<string>;
   onToggleReady: (id: string) => void;
+  /** 화면 높이에 고정된 보드(OrganizerBoard) 안에 있는지. true면 데스크톱에서 고정이 풀린 낮은 화면일 때
+   *  목록이 끝없이 길어지지 않도록 높이를 제한한다. 고정된 상태(board-fit)에선 칸 높이를 그대로 채운다.
+   *  CustomTeamPicker의 boundedOnDesktop과 같은 약속이다. */
+  boundedOnDesktop?: boolean;
 }
 
 function getSkillLevelColor(level: string): string {
@@ -98,6 +102,7 @@ export default function PlayerList({
   readyIds,
   queuedPlayerIds,
   onToggleReady,
+  boundedOnDesktop = false,
 }: PlayerListProps) {
   const now = useTicker();
   const [sort, setSort] = useState<SortOption>('name');
@@ -222,7 +227,11 @@ export default function PlayerList({
       ) : (
         // content-start 필수 — md 이상에서 flex-1로 높이를 확정받는데 grid의 align-content
         // 기본값이 stretch라, 행이 적으면 카드가 남는 세로 공간만큼 늘어져 버린다
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 content-start gap-2 md:flex-1 md:min-h-0 md:overflow-y-auto scroll-fade">
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 content-start gap-2 md:flex-1 md:min-h-0 md:overflow-y-auto scroll-fade ${
+            boundedOnDesktop ? 'md:max-h-[65vh] board-fit:max-h-none' : ''
+          }`}
+        >
           {sortedPlayers.map((player) => {
             const gameCount = gameCountsMap?.get(player.id) || 0;
             const isResting = player.status === 'resting';

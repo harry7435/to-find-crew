@@ -136,8 +136,9 @@
   layout left each card with a one- or two-row inner scroll area. Inner `md:flex-1 md:min-h-0
   md:overflow-y-auto` chains are harmless when unlocked (they size to content), but classes that
   *remove* or *set* a size cap only make sense while locked — e.g. the spectator queue card's
-  `max-h-[45%]` and `CustomTeamPicker`'s bounded-mode `max-h-none` — so they use `board-fit:`, not
-  `md:`.
+  `max-h-[45%]`, `CustomTeamPicker`'s bounded-mode `max-h-none`, and `PlayerList`'s bounded-mode
+  `md:max-h-[65vh] board-fit:max-h-none` — so they use `board-fit:`, not `md:`. (`board-fit:` rules
+  are emitted after `md:` ones in the built CSS, so `board-fit:` wins when both match.)
 
 ## Legal Pages (`/terms`, `/privacy`)
 

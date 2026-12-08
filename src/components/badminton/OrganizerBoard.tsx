@@ -641,6 +641,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 readyIds={readyIds}
                 queuedPlayerIds={queuedPlayerIds}
                 onToggleReady={toggleReady}
+                boundedOnDesktop
               />
             </TabsContent>
 
