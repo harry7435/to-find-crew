@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { registerPlayers, gotoTab } from './helpers';
 
 // 헤드리스 기본값(--hide-scrollbars)에선 스크롤바가 자리를 차지하지 않아 이 버그가 재현되지 않는다.
-// 실제 데스크톱 브라우저처럼 스크롤바가 공간을 먹게 해서, 참석자 선택 모달 상단 칩 줄이 칩을 잘라먹지 않는지 본다.
+// 실제 데스크톱 브라우저처럼 스크롤바가 공간을 먹게 해서, 참석자 선택 모달 상단 칩 줄이 칩을 잘라먹지 않는지(그러면서 스크롤바는 남아 있는지) 본다.
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
 test('참석자 선택 모달 상단 칩이 넘쳐도 스크롤바 때문에 칩이 잘리지 않는다', async ({ page }, testInfo) => {
@@ -20,4 +20,6 @@ test('참석자 선택 모달 상단 칩이 넘쳐도 스크롤바 때문에 칩
     el.clientHeight,
   ]);
   expect(chipHeight).toBeLessThanOrEqual(visibleHeight);
+  // 스크롤바를 숨기면 PC에서 끌어서 넘길 방법이 없어진다 — 스크롤바가 실제로 자리를 차지(=보임)해야 한다
+  expect(await row.evaluate((el) => (el as HTMLElement).offsetHeight - el.clientHeight)).toBeGreaterThan(0);
 });

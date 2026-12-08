@@ -132,11 +132,12 @@ export default function AttendancePickerModal({ isOpen, onClose, players, onConf
         <div
           ref={chipRowRef}
           aria-label="선택한 참석자"
-          // 데스크톱의 가로 스크롤바가 고정 높이 안쪽을 차지해 칩 위아래가 잘렸다 — 스크롤바를 숨기고 휠로 가로 스크롤한다.
+          // 데스크톱의 가로 스크롤바는 고정 높이 안쪽을 차지한다 — h-9에선 칩 위아래가 잘렸다. 스크롤바는 끌어서 넘길 수 있게
+          // 남겨 두고(얇게), 줄 높이를 스크롤바까지 들어갈 만큼 둔다. 마우스 휠 세로 굴림도 가로 스크롤로 바꿔 준다.
           onWheel={(e) => {
             if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
           }}
-          className="shrink-0 h-9 flex items-center gap-1.5 overflow-x-auto overflow-y-hidden whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="shrink-0 h-11 flex items-center gap-1.5 overflow-x-auto overflow-y-hidden whitespace-nowrap [scrollbar-width:thin]"
         >
           {selectedPlayers.length === 0 ? (
             <span className="text-xs text-gray-400">선택한 참석자가 여기에 모여요</span>
