@@ -221,7 +221,6 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null }: Sp
         <span>
           대기 <b className="font-semibold text-blue-700">{waitingPlayers.length}</b>
         </span>
-        <span className="text-gray-400">(신청 {players.length}명)</span>
       </button>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:flex-1 md:min-h-0">
