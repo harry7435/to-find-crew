@@ -62,7 +62,7 @@ function getStatusBadge(player: Player, waitingElapsed?: string | null) {
     case 'queued':
       return (
         <Badge variant="outline" className="bg-purple-100 text-purple-800 border-purple-300 text-xs">
-          대기열
+          다음 게임
         </Badge>
       );
     case 'resting':
@@ -77,7 +77,7 @@ function getStatusBadge(player: Player, waitingElapsed?: string | null) {
           {waitingElapsed ? (
             <>
               <Clock className="h-3 w-3 mr-0.5" />
-              대기 {waitingElapsed}
+              {waitingElapsed}
             </>
           ) : (
             '대기 중'
@@ -97,7 +97,8 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null, head
   type SpectatorSection = 'courts' | 'queue' | 'players';
   const [mobileTab, setMobileTab] = useState<SpectatorSection>('courts');
   // 참석자 명단 필터·정렬 (저장하지 않음).
-  type RosterFilter = 'all' | 'waiting' | 'playing';
+  // 관전자에게 '대기 중'(팀 미정)과 '대기열'(이미 짜인 게임)이 같은 말로 읽혀 헷갈려서, 대기열은 '다음 게임'이라 부른다.
+  type RosterFilter = 'all' | 'waiting' | 'queued' | 'playing';
   const [rosterFilter, setRosterFilter] = useState<RosterFilter>('all');
   type RosterSort = 'gamesAsc' | 'gamesDesc' | 'waitLongest' | 'name';
   const [rosterSort, setRosterSort] = useState<RosterSort>('gamesAsc');
@@ -140,13 +141,20 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null, head
   const attendingPlayers = players.filter((p) => p.attending === true);
   const waitingCount = attendingPlayers.filter((p) => p.status === 'active').length;
   const playingCount = attendingPlayers.filter((p) => p.status === 'playing').length;
+  const queuedCount = attendingPlayers.filter((p) => queuedPlayerIds.has(p.id)).length;
 
   // 대기 시작 시각. 대기 중이 아니거나 값이 없으면 맨 뒤로 보낸다.
   const waitingSinceMs = (p: Player) =>
     p.status === 'active' && p.waitingSince ? new Date(p.waitingSince).getTime() : Number.POSITIVE_INFINITY;
 
   const rosterPlayers = attendingPlayers
-    .filter((p) => rosterFilter === 'all' || p.status === (rosterFilter === 'waiting' ? 'active' : 'playing'))
+    .filter((p) => {
+      if (rosterFilter === 'waiting') return p.status === 'active';
+      if (rosterFilter === 'playing') return p.status === 'playing';
+      // 다음 게임: 게임중이면서 다음 게임에도 잡힌 사람까지 포함한다(저장 상태는 playing).
+      if (rosterFilter === 'queued') return queuedPlayerIds.has(p.id);
+      return true;
+    })
     .sort((a, b) => {
       const byName = a.name.localeCompare(b.name, 'ko');
       if (rosterSort === 'name') return byName;
@@ -184,7 +192,7 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null, head
 
       {showRoleHint && (
         <div className="shrink-0 flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-sm text-blue-900">
-          <p className="flex-1">게임 배정은 운영진이 해요. 내 이름이 코트나 대기열에 뜨면 준비하세요.</p>
+          <p className="flex-1">게임 배정은 운영진이 해요. 내 이름이 코트나 다음 게임에 뜨면 준비하세요.</p>
           <button
             type="button"
             onClick={dismissRoleHint}
@@ -244,13 +252,13 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null, head
           </CardContent>
         </Card>
 
-        {/* 오른쪽: 대기열 + 오늘 참석자 */}
+        {/* 오른쪽: 다음 게임(대기열) + 오늘 참석자 */}
         <div className="flex flex-col gap-3 md:h-full md:min-h-0 max-md:contents">
           {/* 대기열은 내용만큼만 차지하고(화면 높이 고정 시 최대 45%), 남는 높이는 참석자 명단이 쓴다 */}
           <Card className={`gap-3 py-4 md:shrink-0 md:min-h-0 board-fit:max-h-[45%] ${mobileOnly('queue')}`}>
             <CardHeader className="shrink-0">
               <CardTitle className="text-base md:text-lg">
-                대기열
+                다음 게임
                 {queue.length > 0 && <span className="text-sm text-gray-500 ml-2">({queue.length}개)</span>}
               </CardTitle>
             </CardHeader>
@@ -305,6 +313,7 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null, head
                     [
                       ['all', `전체 ${attendingPlayers.length}`],
                       ['waiting', `대기 중 ${waitingCount}`],
+                      ['queued', `다음 게임 ${queuedCount}`],
                       ['playing', `게임중 ${playingCount}`],
                     ] as const
                   ).map(([value, label]) => (
@@ -339,7 +348,9 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null, head
                     ? '운영진이 참석 처리하면 여기에 이름이 올라와요'
                     : rosterFilter === 'waiting'
                       ? '지금 대기 중인 사람이 없어요'
-                      : '지금 게임중인 사람이 없어요'}
+                      : rosterFilter === 'queued'
+                        ? '다음 게임에 들어간 사람이 없어요'
+                        : '지금 게임중인 사람이 없어요'}
                 </p>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
@@ -361,7 +372,7 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null, head
                       </span>
                       {player.status === 'playing' && queuedPlayerIds.has(player.id) && (
                         <Badge variant="outline" className="bg-purple-100 text-purple-800 border-purple-300 text-xs">
-                          다음 대기
+                          다음 게임
                         </Badge>
                       )}
                       <span className="ml-auto shrink-0 whitespace-nowrap text-xs text-gray-500">
@@ -394,7 +405,7 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null, head
             label: '코트',
             badge: `${courts.filter((c) => c.playerIds !== null).length}/${courts.length}`,
           },
-          { key: 'queue', label: '대기열', badge: queue.length },
+          { key: 'queue', label: '다음 게임', badge: queue.length },
           { key: 'players', label: '인원', badge: attendingPlayers.length },
         ]}
         active={mobileTab}
