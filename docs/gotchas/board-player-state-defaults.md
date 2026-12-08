@@ -21,8 +21,9 @@ purpose.
 
 ## What surfaces the absent code-joined players
 
-- **`PlayerList` empty state:** when the "참석" filter is empty but absent players exist, it shows
-  "신청자 N명이 있어요…" with a [참석자 선택] button that opens the attendance picker.
+- **`PlayerList` empty state:** when the "참석" filter is empty but absent players exist, it shows a
+  centered [참석자 선택] button that opens the attendance picker (no guidance text; the action-row
+  [참석자 선택] is hidden in that state so there is only one).
 - **`CustomTeamPicker` (팀 뽑기 tab):** when fewer than 4 players are pickable and some are absent, it shows
   "미참석 N명 중 참석자 선택".
 
@@ -34,9 +35,8 @@ purpose.
   are set in the insert, not by changing the column default. Changing the default would need an
   `ALTER TABLE`, which needs sign-off under the additive-only rule.
 - These code paths depend on the defaults, so check them if you change one:
-  - the spectator sheet "오늘 참석자 · 게임 기록", which lists attendees only
-  - the spectator summary line, which counts attending vs. 신청
-  - the empty-state copy above
+  - the spectator "오늘 참석자" card (인원 tab on mobile), which lists attendees only
+  - the empty states above
 - Related race: [board-backfill-insert-race.md](board-backfill-insert-race.md) — the backfill can
   beat `addPlayer`'s insert and leave an organizer-added player absent.
 
