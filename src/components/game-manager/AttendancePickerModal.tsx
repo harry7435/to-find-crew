@@ -47,10 +47,13 @@ export default function AttendancePickerModal({ isOpen, onClose, players, onConf
   // 고르던 선택이 처음 상태로 되돌아간다.
   const playersRef = useRef(players);
   const prevSelectedCount = useRef(0);
+  // 열 때의 참석자. 확정 시 이 기준과 달라진 것(내가 바꾼 것)만 지금 참석 상태에 얹는다.
+  const initialIdsRef = useRef<Set<string>>(new Set());
   playersRef.current = players;
   useEffect(() => {
     if (isOpen) {
       const initial = playersRef.current.filter((p) => p.attending).map((p) => p.id);
+      initialIdsRef.current = new Set(initial);
       setSelectedIds(new Set(initial));
       setSearch('');
       // 처음 채워진 칩은 "새로 고른 것"이 아니므로 맨 앞부터 보이게 둔다.
@@ -98,8 +101,18 @@ export default function AttendancePickerModal({ isOpen, onClose, players, onConf
     setSelectedIds(keepIds);
   };
 
+  // onConfirm은 넘긴 목록을 참석자 전체로 보고 나머지를 미참석으로 바꾼다. 열려 있는 동안 다른 운영진이
+  // 참석 처리·등록한 사람을 덮어쓰지 않도록, 지금 참석 상태에 내가 더하고 뺀 사람만 반영해 넘긴다.
   const handleConfirm = () => {
-    onConfirm(Array.from(selectedIds));
+    const initial = initialIdsRef.current;
+    const next = new Set(players.filter((p) => p.attending).map((p) => p.id));
+    selectedIds.forEach((id) => {
+      if (!initial.has(id)) next.add(id);
+    });
+    initial.forEach((id) => {
+      if (!selectedIds.has(id)) next.delete(id);
+    });
+    onConfirm(Array.from(next));
     onClose();
   };
 

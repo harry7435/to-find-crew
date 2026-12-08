@@ -160,7 +160,8 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null, head
       if (rosterSort === 'name') return byName;
       if (rosterSort === 'waitLongest') {
         const diff = waitingSinceMs(a) - waitingSinceMs(b);
-        return diff !== 0 && Number.isFinite(diff) ? diff : byName;
+        // 둘 다 대기 중이 아니면 Infinity-Infinity=NaN → 이름순. 한쪽만 대기 중이면 ±Infinity라 대기 중인 쪽이 앞선다.
+        return diff === 0 || Number.isNaN(diff) ? byName : diff;
       }
       const diff = (gameCounts.get(a.id) ?? 0) - (gameCounts.get(b.id) ?? 0);
       if (diff !== 0) return rosterSort === 'gamesAsc' ? diff : -diff;

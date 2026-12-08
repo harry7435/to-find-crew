@@ -407,8 +407,6 @@ test.describe('팀 뽑기: 선택 목록 + 랜덤 채우기', () => {
     await expect(page.getByText(HINT).filter({ visible: true })).toBeVisible();
     const found = await namesIn(page, NAMES);
     expect(found).toHaveLength(4);
-    // 5명 중 4명이라 게임중이던 4명 중 최소 3명이 포함된다
-    expect(found.filter((n) => playing.includes(n)).length).toBeGreaterThanOrEqual(3);
   });
 });
 

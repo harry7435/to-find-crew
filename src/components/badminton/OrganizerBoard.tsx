@@ -295,12 +295,17 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
       if (await enqueueGame(playerIds)) {
         resetPick();
         setPendingEnqueue(playerIds);
+      } else {
+        // 요청 도중 board_games 삽입이 실시간으로 반영돼 4명이 잠깐 queued로 보이면, 선택 훅이 "더는 고를 수
+        // 없는 선수"로 보고 선택에서 빼 버린다. 실패 시 enqueueGame은 되돌린 뒤 스냅샷을 다시 읽으므로,
+        // 고른 4명을 되살려 바로 다시 시도할 수 있게 한다(그 사이 정말 대기열에 들어간 사람은 훅이 다시 뺀다).
+        setSelectedPlayers(picked);
+        setIsEditingCustomPick(false);
       }
-      // 실패하면 선택 화면과 고른 4명이 그대로 남아 있으므로 바로 다시 시도할 수 있다.
     } finally {
       setIsSubmittingGame(false);
     }
-  }, [selectedPlayers, isSubmittingGame, enqueueGame, resetPick]);
+  }, [selectedPlayers, isSubmittingGame, enqueueGame, resetPick, setSelectedPlayers, setIsEditingCustomPick]);
 
   const handleEditPlayer = useCallback((player: Player) => setEditingPlayer(player), []);
 

@@ -79,6 +79,14 @@ export function useTeamPickSelection(players: Player[], queuedPlayerIds: Set<str
         if (p.pinned === true) ids.add(p.id);
       });
       fixedIds = Array.from(ids).filter((id) => byId.has(id));
+      // 직접 고른 건 4명 이하인데 인원 풀의 필수 표시가 더해져 넘치면, 이유가 보이도록 따로 알린다.
+      const pinnedExtra = fixedIds.length - selectedPlayers.filter((p) => byId.has(p.id)).length;
+      if (fixedIds.length > 4 && pinnedExtra > 0) {
+        toast.error(
+          `직접 고른 ${fixedIds.length - pinnedExtra}명과 인원 풀의 필수 ${pinnedExtra}명을 합치면 4명을 넘어요. 필수 표시를 풀거나 선택을 줄여주세요`,
+        );
+        return;
+      }
     }
     try {
       const team = fillRandomTeam(
