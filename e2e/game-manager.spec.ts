@@ -441,3 +441,24 @@ test('참석자 선택 모달은 검색으로 목록이 줄어도 크기가 변�
   await expect(dialog.getByText('검색 결과가 없습니다')).toBeVisible();
   expect((await dialog.boundingBox())!.height).toBe(before!.height);
 });
+
+test('참석자 선택 모달 상단 칩: 고른 사람이 모이고, 칩 ✕로 빼면 목록 체크도 풀린다', async ({ page }, testInfo) => {
+  await registerPlayers(page, ['Ann', 'Bob', 'Cat']);
+  await gotoTab(page, testInfo, '인원');
+  await page.getByRole('button', { name: '참석자 선택' }).filter({ visible: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  const chips = dialog.getByLabel('선택한 참석자');
+  const annRow = dialog.locator('button:has(input[type="checkbox"])', { hasText: 'Ann' });
+  // 전제: 등록한 3명이 모두 참석이라 칩 3개, Ann 체크됨
+  await expect(chips.getByRole('button', { name: /선택 해제/ })).toHaveCount(3);
+  await expect(annRow.locator('input')).toBeChecked();
+
+  await chips.getByRole('button', { name: 'Ann 선택 해제' }).click();
+  await expect(annRow.locator('input')).not.toBeChecked();
+  await expect(chips.getByRole('button', { name: /선택 해제/ })).toHaveCount(2);
+  await expect(dialog.getByRole('heading', { name: /\(2명\)/ })).toBeVisible();
+
+  // 목록에서 다시 고르면 칩 줄 맨 끝에 붙는다(고른 순서)
+  await annRow.click();
+  await expect(chips.getByRole('button', { name: /선택 해제/ }).last()).toHaveAccessibleName('Ann 선택 해제');
+});

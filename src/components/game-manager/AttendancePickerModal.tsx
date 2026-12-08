@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Player } from '@/hooks/useGameManager';
-import { Check, Search } from 'lucide-react';
+import { Check, Search, X } from 'lucide-react';
 
 interface AttendancePickerModalProps {
   isOpen: boolean;
@@ -43,12 +43,34 @@ export default function AttendancePickerModal({ isOpen, onClose, players, onConf
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
 
+  // 열릴 때 한 번만 현재 참석자로 초기화한다. players를 의존성에 넣으면 보드의 실시간 갱신마다
+  // 고르던 선택이 처음 상태로 되돌아간다.
+  const playersRef = useRef(players);
+  const prevSelectedCount = useRef(0);
+  playersRef.current = players;
   useEffect(() => {
     if (isOpen) {
-      setSelectedIds(new Set(players.filter((p) => p.attending).map((p) => p.id)));
+      const initial = playersRef.current.filter((p) => p.attending).map((p) => p.id);
+      setSelectedIds(new Set(initial));
       setSearch('');
+      // 처음 채워진 칩은 "새로 고른 것"이 아니므로 맨 앞부터 보이게 둔다.
+      prevSelectedCount.current = initial.length;
     }
-  }, [isOpen, players]);
+  }, [isOpen]);
+
+  // 상단 칩 — 고른 순서대로(Set 삽입 순서) 보여주고, 새로 고르면 끝으로 스크롤한다.
+  const selectedPlayers = useMemo(() => {
+    const byId = new Map(players.map((p) => [p.id, p]));
+    return Array.from(selectedIds)
+      .map((id) => byId.get(id))
+      .filter((p): p is Player => p !== undefined);
+  }, [players, selectedIds]);
+  const chipRowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = chipRowRef.current;
+    if (row && selectedPlayers.length > prevSelectedCount.current) row.scrollLeft = row.scrollWidth;
+    prevSelectedCount.current = selectedPlayers.length;
+  }, [selectedPlayers.length]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -104,6 +126,34 @@ export default function AttendancePickerModal({ isOpen, onClose, players, onConf
           <Button variant="ghost" size="sm" onClick={deselectAll} className="text-xs">
             해제
           </Button>
+        </div>
+
+        {/* 고른 사람을 위에서 한눈에 보고 바로 뺄 수 있게 한다. 한 줄 고정 높이라 모달 크기가 흔들리지 않는다. */}
+        <div
+          ref={chipRowRef}
+          aria-label="선택한 참석자"
+          className="shrink-0 h-9 flex items-center gap-1.5 overflow-x-auto overflow-y-hidden whitespace-nowrap"
+        >
+          {selectedPlayers.length === 0 ? (
+            <span className="text-xs text-gray-400">선택한 참석자가 여기에 모여요</span>
+          ) : (
+            selectedPlayers.map((p) => (
+              <span
+                key={p.id}
+                className="shrink-0 inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 pl-2.5 pr-1 py-1 text-xs font-medium text-blue-800"
+              >
+                {p.name}
+                <button
+                  type="button"
+                  onClick={() => toggle(p.id)}
+                  aria-label={`${p.name} 선택 해제`}
+                  className="rounded-full p-0.5 text-blue-500 hover:bg-blue-100 hover:text-blue-700"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))
+          )}
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto border rounded-md divide-y">
