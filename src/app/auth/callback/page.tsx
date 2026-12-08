@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { isExpectedAuthError, reportError } from '@/lib/monitoring';
 import { MIGRATION_PENDING_FLAG } from '@/utils/gameManagerMigration';
+import { consumeLoginReturnTo } from '@/utils/loginReturn';
 
 export default function AuthCallbackPage() {
   const router = useRouter();
@@ -49,12 +50,15 @@ export default function AuthCallbackPage() {
             reportError('로그인 후 사용자 행 생성에 실패했습니다', upsertError, { userId: user.id });
           }
 
-          // 성공적으로 로그인됨 - game-manager 마이그레이션 대기 중이면 그쪽으로, 아니면 홈으로
+          // 성공적으로 로그인됨 - game-manager 마이그레이션 대기 중이면 그쪽으로(플래그는 읽기만 한다),
+          // 초대 페이지에서 로그인하러 왔으면 그 초대 페이지로, 아니면 홈으로.
+          // 복귀 경로는 마이그레이션 분기에서도 꺼내 지워, 나중 로그인에 남지 않게 한다.
           const hasPendingMigration = localStorage.getItem(MIGRATION_PENDING_FLAG) === 'true';
+          const returnTo = consumeLoginReturnTo();
           if (hasPendingMigration) {
             router.push('/game-manager');
           } else {
-            router.push('/');
+            router.push(returnTo ?? '/');
           }
         } else {
           // 세션이 없음 - 로그인 페이지로 리디렉트

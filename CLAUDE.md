@@ -123,7 +123,7 @@
   On `/game-manager` the sections are `forceMount`ed `CollapsibleContent` with
   `data-[state=closed]:hidden max-md:!block`, so they stay open on mobile while desktop collapse still
   works. Pages using the bar add `MOBILE_TAB_BAR_PADDING` to the outermost page wrapper (so content rendered
-  after the board, e.g. the guest login card on `/badminton/[id]`, is not covered) so the fixed bar never
+  after the board is not covered) so the fixed bar never
   covers the last item. Arrival-highlight targets carry `scroll-mt-20`/`max-md:scroll-mb-*` margins so
   `scrollIntoView` doesn't land under the header or bar. The bar is `z-40` so Radix sheets/modals (`z-50`) stay above it. Success paths that
   move work elsewhere (confirm → queue, assign → court) also switch the mobile tab, alongside the

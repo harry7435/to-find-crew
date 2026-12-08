@@ -4,7 +4,6 @@ import { MOBILE_TAB_BAR_PADDING } from '@/components/layout/MobileTabBar';
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import OrganizerBoard from '@/components/badminton/OrganizerBoard';
@@ -13,12 +12,25 @@ import UserInfoModal from '@/components/badminton/UserInfoModal';
 import { BadmintonSession } from '@/types/badminton';
 import { useAuth } from '@/contexts/AuthContext';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import { ArrowLeft, Calendar, Eye, History, LogOut, MapPin, Copy, Share2, QrCode, Settings } from 'lucide-react';
+import {
+  ArrowLeft,
+  Calendar,
+  Eye,
+  History,
+  LogOut,
+  MapPin,
+  Copy,
+  Share2,
+  QrCode,
+  Settings,
+  UserPlus,
+} from 'lucide-react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { createRealtimeStatusReporter, recordApiFailure, reportError } from '@/lib/monitoring';
 import { QRCodeSVG } from 'qrcode.react';
+import { getFavoriteSessionIds } from '@/utils/guestFavorites';
 
 export default function SessionDetailPage() {
   const params = useParams();
@@ -37,6 +49,11 @@ export default function SessionDetailPage() {
   const [isLeaving, setIsLeaving] = useState(false);
   // 운영진이 참가자에게 보이는 현황판을 그대로 확인하는 보기 전용 모드. 새로고침하면 게임 관리로 돌아온다.
   const [isViewOnly, setIsViewOnly] = useState(false);
+  // 서버 렌더와 맞추려고 마운트 후에 읽는다.
+  const [isGuestFavorite, setIsGuestFavorite] = useState(false);
+  useEffect(() => {
+    setIsGuestFavorite(getFavoriteSessionIds().includes(sessionId));
+  }, [sessionId]);
 
   const fetchSession = useCallback(async () => {
     try {
@@ -325,10 +342,13 @@ export default function SessionDetailPage() {
   // 알림 받기에서 로그인 참가자 본인 이름을 고정하는 데 쓴다. 이 시점에는 위의 authLoading 가드를 지났으므로
   // user 가 확정돼 있다 (CLAUDE.md의 useAuth() loading race).
   const myParticipantId = (user && session.session_participants?.find((p) => p.user_id === user.id)?.id) ?? null;
+  // 게스트 참가자는 본인 확인 수단이 없어, 이 기기에서 게스트로 참가했는지(localStorage 즐겨찾기)로만 짐작한다.
+  const joinedAsGuestHere = !user && isGuestFavorite;
+  const showJoinPrompt = session.status !== 'completed' && !isOrganizer && !myParticipantId;
 
   return (
     <>
-      {/* 보드가 렌더될 때만 하단 탭 바 여백을 둔다 (종료된 모임엔 바가 없다). 보드 뒤의 게스트 카드까지 가리지 않도록 바깥 래퍼에 둔다. */}
+      {/* 보드가 렌더될 때만 하단 탭 바 여백을 둔다 (종료된 모임엔 바가 없다). 보드 뒤에 오는 내용까지 가리지 않도록 바깥 래퍼에 둔다. */}
       <div
         className={`flex flex-col gap-3 px-4 sm:px-6 lg:px-8 py-4 md:h-[calc(100vh-4rem)] md:overflow-hidden ${
           session.status !== 'completed' ? MOBILE_TAB_BAR_PADDING : ''
@@ -389,6 +409,24 @@ export default function SessionDetailPage() {
           </div>
         </div>
 
+        {/* 관전자 안내 — 공유 링크 등으로 참가 없이 들어온 사람에게 참가 입구(초대 페이지)를 보여준다.
+            로그인해도 참가자가 되지는 않으므로 로그인 여부와 상관없이 참가 여부로 판단한다. */}
+        {showJoinPrompt && (
+          <div className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2">
+            <p className="flex-1 min-w-48 text-sm text-blue-900">
+              {joinedAsGuestHere
+                ? '이 기기에서 게스트로 참가한 모임이에요. 다른 이름으로 참가하려면 참가 신청을 다시 해주세요.'
+                : '관전 중이에요. 게임에 참여하려면 참가 신청을 해주세요.'}
+            </p>
+            <Link href={`/badminton/invite/${session.access_code}`}>
+              <Button size="sm" variant={joinedAsGuestHere ? 'outline' : 'default'} className="cursor-pointer">
+                <UserPlus className="h-3.5 w-3.5 mr-1" />
+                {joinedAsGuestHere ? '다시 참가 신청' : '참가하기'}
+              </Button>
+            </Link>
+          </div>
+        )}
+
         {/* 게임 관리 (운영진) / 실시간 현황판 (그 외 전원, 운영진의 보기 전용 모드) */}
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-y-1">
           <h2 className="text-lg font-semibold">{showOrganizerBoard ? '게임 관리' : '실시간 현황판'}</h2>
@@ -423,27 +461,6 @@ export default function SessionDetailPage() {
             <SpectatorBoard sessionId={session.id} myParticipantId={myParticipantId} />
           )}
         </div>
-
-        {/* 게스트 사용자 안내 */}
-        {!user && (
-          <Card className="shrink-0 border-blue-200 bg-blue-50">
-            <CardContent className="pt-6">
-              <div className="text-center space-y-3">
-                <p className="text-sm text-blue-800">
-                  💡 <strong>게스트로 볼 수 있습니다</strong>
-                </p>
-                <p className="text-xs text-blue-600">
-                  로그인하시면 참가 취소, 프로필 관리 등 더 많은 기능을 사용할 수 있습니다.
-                </p>
-                <Link href="/auth/login">
-                  <Button size="sm" variant="outline" className="mt-2 cursor-pointer">
-                    로그인하기
-                  </Button>
-                </Link>
-              </div>
-            </CardContent>
-          </Card>
-        )}
       </div>
 
       {/* QR 코드 다이얼로그 */}
@@ -471,12 +488,12 @@ export default function SessionDetailPage() {
         </DialogContent>
       </Dialog>
 
-      {/* 사용자 정보 입력 모달 (로그인한 사용자만) */}
+      {/* 사용자 정보 입력 모달 (로그인한 참가자만 — 관전만 하러 온 사람에게 게임 정보를 묻지 않는다) */}
       {user && (
         <UserInfoModal
           // 이메일 가입자가 초대 링크로 처음 들어오면 온보딩 모달과 동시에 뜰 수 있다.
           // 온보딩을 먼저 보여주고, 끝나거나 닫히면 이어서 띄운다.
-          isOpen={showUserInfoModal && !emailOnboarding.isPending}
+          isOpen={showUserInfoModal && !emailOnboarding.isPending && !!myParticipantId}
           onClose={() => setShowUserInfoModal(false)}
           onSubmit={handleUserInfoSubmit}
           isLoading={isUpdatingProfile}

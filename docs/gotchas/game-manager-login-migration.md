@@ -14,6 +14,7 @@
   after login" behavior (the callback's clear always ran first, so the mount effect's check was
   always false). If you touch either file, preserve this single-consumer rule.
 - When the flag is absent, both `auth/callback` and `game-manager` behave exactly as before this
-  feature existed (redirect to `/`, no auto-opened modal) — this backward-compatibility path must
-  keep working for every login flow that isn't game-manager migration (e.g.
-  `/badminton/invite/[code]`).
+  feature existed (no auto-opened modal; redirect to `/`, or to the invite page when
+  `/badminton/invite/[code]`'s "로그인하고 참가하기" stored a return path via
+  `src/utils/loginReturn.ts`). That return path is a separate key with its own single consumer
+  (`auth/callback` reads *and* clears it); the migration flag still wins when both are set.

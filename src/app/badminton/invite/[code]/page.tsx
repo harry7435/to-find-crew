@@ -14,11 +14,12 @@ import { Calendar, MapPin, Users, ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
 import { addFavoriteSessionId } from '@/utils/guestFavorites';
+import { setLoginReturnTo } from '@/utils/loginReturn';
 
 export default function InvitePage() {
   const params = useParams();
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const accessCode = params.code as string;
 
   const [session, setSession] = useState<BadmintonSession | null>(null);
@@ -155,12 +156,19 @@ export default function InvitePage() {
     }
   };
 
+  // 로그인 후 이 초대 페이지로 돌아와 로그인 참가를 이어서 하게 한다.
+  const handleLoginToJoin = () => {
+    setLoginReturnTo(`/badminton/invite/${accessCode}`);
+    router.push('/auth/login');
+  };
+
   const handleViewWithoutJoining = () => {
     if (!session) return;
     router.push(`/badminton/${session.id}`);
   };
 
-  if (isLoading) {
+  // 인증 확인 전에는 user가 null이라 로그인 사용자에게 게스트 폼이 잠깐 보인다 — 그때 제출하면 게스트로 등록된다.
+  if (isLoading || authLoading) {
     return (
       <div className="container mx-auto px-4 py-8">
         <div className="text-center">
@@ -234,7 +242,7 @@ export default function InvitePage() {
       {/* 참가 폼 */}
       <Card>
         <CardHeader>
-          <CardTitle>{user ? '번개 모임 참가' : '게스트로 참가'}</CardTitle>
+          <CardTitle>번개 모임 참가</CardTitle>
         </CardHeader>
         <CardContent>
           {user ? (
@@ -252,6 +260,15 @@ export default function InvitePage() {
             </div>
           ) : (
             <form onSubmit={handleGuestJoin} className="space-y-4">
+              <Button type="button" variant="outline" onClick={handleLoginToJoin} className="w-full">
+                로그인하고 참가하기
+              </Button>
+              <div className="flex items-center gap-3 text-xs text-gray-400">
+                <div className="h-px flex-1 bg-gray-200" />
+                또는 로그인 없이 게스트로 참가
+                <div className="h-px flex-1 bg-gray-200" />
+              </div>
+
               <div className="space-y-2">
                 <Label htmlFor="name">이름 *</Label>
                 <Input
