@@ -18,3 +18,6 @@
   `/badminton/invite/[code]`'s "로그인하고 참가하기" stored a return path via
   `src/utils/loginReturn.ts`). That return path is a separate key with its own single consumer
   (`auth/callback` reads *and* clears it); the migration flag still wins when both are set.
+  The stored path expires after 30 minutes and must start with an `ALLOWED_PREFIXES` entry (today only
+  `/badminton/invite/`, to block open redirects) — a new post-login destination needs its prefix added
+  there, or the callback silently falls back to `/`.

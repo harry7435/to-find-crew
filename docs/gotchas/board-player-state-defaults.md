@@ -27,6 +27,17 @@ purpose.
 - **`CustomTeamPicker` (팀 뽑기 tab):** when fewer than 4 players are pickable and some are absent, it shows
   "미참석 N명 중 참석자 선택".
 
+## Attendance picker confirm must not overwrite concurrent changes
+
+- `setAttendingBulk(ids)` (`useBoardRealtime.ts`) treats `ids` as the **complete** attending set: every
+  player that is not `playing`/`queued` and not in `ids` is set absent (`resting`, unpinned,
+  `waiting_since` null). So `AttendancePickerModal` must not send its raw selection. It snapshots the
+  attending ids when it opens, and on confirm sends *the live attending set plus the user's own adds,
+  minus the user's own removes*. Sending the selection as-is silently undoes whatever another
+  organizer attended, un-attended or registered while the modal was open.
+- The modal also initializes its selection only on open (not on every `players` change), or realtime
+  updates would reset what the user is picking. Keep both halves together.
+
 ## Before changing any default
 
 - Don't "unify" the two paths. Both directions were tried or considered and rejected for the reasons

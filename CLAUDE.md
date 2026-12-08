@@ -232,6 +232,13 @@
   `docs/gotchas/invite-duplicate-participant-prevention.md` before adding any linking/matching
   logic between `guest_participants` and `users`.
 
+## Session Access Code (invite secret)
+
+- `badminton_sessions.access_code` is shown only to organizers, and API routes strip it for everyone
+  else — any new route returning session rows must too. This is not yet a security boundary: RLS on
+  `badminton_sessions` is `SELECT USING (true)`, so the code is still readable through the anon key
+  until a column restriction is signed off. See `docs/gotchas/session-access-code.md`.
+
 ## Error Monitoring (Sentry)
 
 - Supabase and API-route failures don't throw, so they reach Sentry only via explicit
@@ -253,6 +260,10 @@
   fail for no obvious reason.
 - When changing `/` or `/game-manager` UI, update/extend the matching e2e spec in the same change.
   Prefer role/text selectors (the UI copy is the contract); if copy changes, the spec changes with it.
+- **Headless Chromium hides scrollbars (`--hide-scrollbars`), so a desktop scrollbar that eats layout
+  space never reproduces in e2e.** Opt the spec back in with
+  `test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } })` — see
+  `e2e/attendance-picker-scrollbar.spec.ts` (`test.use` is file-wide, so keep such tests in their own file).
 - **Every e2e assertion must be able to fail.** PR #7 shipped three tests that passed regardless of
   the feature:
   - a scroll-reset test where the target tab was shorter than the viewport, so `scrollY` clamped
