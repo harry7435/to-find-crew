@@ -236,35 +236,28 @@ export default function SessionDetailPage() {
     }
   };
 
+  // 공유는 현황판(관전) 링크만 보낸다. 참가 초대는 QR 코드 · 초대 링크로 따로 한다.
   const shareSession = async () => {
-    if (session) {
-      const shareData = {
-        title: `🏸 ${session.name}`,
-        text: `배드민턴 번개 모임에 참가하세요!\n체육관: ${session.venue_name}\n접근코드: ${session.access_code}`,
-        url: window.location.href,
-      };
+    if (!session) return;
+    const url = `${window.location.origin}/badminton/${session.id}`;
 
-      if (navigator.share) {
-        try {
-          await navigator.share(shareData);
-        } catch (error) {
-          // 사용자가 취소한 경우 무시
-          if (error instanceof Error && error.name !== 'AbortError') {
-            fallbackShare();
-          }
+    if (navigator.share) {
+      try {
+        await navigator.share({ url });
+      } catch (error) {
+        // 사용자가 취소한 경우 무시
+        if (error instanceof Error && error.name !== 'AbortError') {
+          copyShareLink(url);
         }
-      } else {
-        fallbackShare();
       }
+    } else {
+      copyShareLink(url);
     }
   };
 
-  const fallbackShare = () => {
-    if (session) {
-      const text = `🏸 ${session.name}\n체육관: ${session.venue_name}\n접근코드: ${session.access_code}\n${window.location.href}`;
-      navigator.clipboard.writeText(text);
-      toast.success('공유 정보가 복사되었습니다!');
-    }
+  const copyShareLink = (url: string) => {
+    navigator.clipboard.writeText(url);
+    toast.success('현황판 링크가 복사되었습니다!');
   };
 
   const getStatusBadge = (status: string) => {
