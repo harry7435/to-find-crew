@@ -219,38 +219,43 @@ export default function LoginPage() {
 
           <CardContent className="space-y-4">
             <>
-              {/* 카카오 로그인 버튼 */}
-              <Button
-                onClick={handleKakaoLogin}
-                disabled={isLoading}
-                className="w-full bg-yellow-400 hover:bg-yellow-500 text-black font-medium"
-              >
-                {isLoading ? (
-                  <>
-                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-900 mr-2"></div>
-                    로그인 중...
-                  </>
-                ) : (
-                  <>
-                    <svg className="w-5 h-5 mr-2" viewBox="0 0 24 24">
-                      <path
-                        fill="currentColor"
-                        d="M12 3c5.799 0 10.5 3.664 10.5 8.185 0 4.52-4.701 8.184-10.5 8.184a13.5 13.5 0 0 1-1.727-.11L7.14 21.818c-.264.159-.59.031-.679-.267l-.679-2.27C3.743 17.847 1.5 15.176 1.5 11.185 1.5 6.665 6.201 3 12 3Z"
-                      />
-                    </svg>
-                    카카오톡으로 시작하기
-                  </>
-                )}
-              </Button>
+              {/* 카카오 로그인 버튼. 코드·비밀번호 단계에서는 숨긴다 — verifyOtp로 이미 로그인된 상태에서
+                  카카오로 넘어가면 세션이 바뀌어 비밀번호·users 행 없는 이메일 계정이 남는다. */}
+              {step === 'email' && (
+                <>
+                  <Button
+                    onClick={handleKakaoLogin}
+                    disabled={isLoading}
+                    className="w-full bg-yellow-400 hover:bg-yellow-500 text-black font-medium"
+                  >
+                    {isLoading ? (
+                      <>
+                        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-900 mr-2"></div>
+                        로그인 중...
+                      </>
+                    ) : (
+                      <>
+                        <svg className="w-5 h-5 mr-2" viewBox="0 0 24 24">
+                          <path
+                            fill="currentColor"
+                            d="M12 3c5.799 0 10.5 3.664 10.5 8.185 0 4.52-4.701 8.184-10.5 8.184a13.5 13.5 0 0 1-1.727-.11L7.14 21.818c-.264.159-.59.031-.679-.267l-.679-2.27C3.743 17.847 1.5 15.176 1.5 11.185 1.5 6.665 6.201 3 12 3Z"
+                          />
+                        </svg>
+                        카카오톡으로 시작하기
+                      </>
+                    )}
+                  </Button>
 
-              <div className="relative">
-                <div className="absolute inset-0 flex items-center">
-                  <span className="w-full border-t" />
-                </div>
-                <div className="relative flex justify-center text-xs uppercase">
-                  <span className="bg-white px-2 text-muted-foreground">또는</span>
-                </div>
-              </div>
+                  <div className="relative">
+                    <div className="absolute inset-0 flex items-center">
+                      <span className="w-full border-t" />
+                    </div>
+                    <div className="relative flex justify-center text-xs uppercase">
+                      <span className="bg-white px-2 text-muted-foreground">또는</span>
+                    </div>
+                  </div>
+                </>
+              )}
 
               {/* 이메일 폼: 로그인 / 회원가입 / 비밀번호 찾기 */}
               {mode === 'login' && (

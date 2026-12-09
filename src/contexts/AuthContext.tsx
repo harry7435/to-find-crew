@@ -159,7 +159,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const sendEmailCode = async (email: string, { createUser }: { createUser: boolean }) => {
     try {
       setLoading(true);
-      const { error } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: createUser } });
+      // 코드 입력이 기본 경로지만, 메일 템플릿에 링크가 남아 있어 그걸 눌러도 콜백을 거쳐
+      // users 행이 만들어지도록 emailRedirectTo를 둔다(없으면 Site URL로 가서 콜백을 건너뛴다).
+      const { error } = await supabase.auth.signInWithOtp({
+        email,
+        options: {
+          shouldCreateUser: createUser,
+          emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback`,
+        },
+      });
       if (error) throw error;
     } catch (error) {
       console.error('Email code send error:', error);
