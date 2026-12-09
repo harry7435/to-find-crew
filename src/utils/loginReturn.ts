@@ -1,5 +1,5 @@
-// 로그인 후 돌아갈 경로. OAuth/매직링크의 redirectTo는 Supabase 허용 목록에 고정된 /auth/callback이라
-// 쿼리로 넘길 수 없어 localStorage에 둔다(매직링크는 새 탭에서 열릴 수 있어 sessionStorage로는 안 된다).
+// 로그인 후 돌아갈 경로. OAuth/가입 인증 메일의 redirectTo는 Supabase 허용 목록에 고정된 /auth/callback이라
+// 쿼리로 넘길 수 없어 localStorage에 둔다(인증 메일 링크는 새 탭에서 열릴 수 있어 sessionStorage로는 안 된다).
 // 읽고 지우는 곳은 auth/callback 한 곳뿐이다.
 const KEY = 'login-return-to';
 // 로그인하러 갔다가 그만둔 경우, 한참 뒤 헤더에서 로그인했을 때 엉뚱하게 끌려가지 않도록 만료시킨다.

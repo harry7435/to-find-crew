@@ -11,9 +11,12 @@ import { supabase } from '@/lib/supabase';
 import { MIN_PASSWORD_LENGTH, describePasswordError, validateNewPassword } from '@/utils/password';
 
 /**
- * 이메일(메일 링크) 가입자에게 첫 로그인 직후 이름과 비밀번호를 받는 모달.
- * 이메일 로그인은 이름을 수집하지 않아 users.name에 임시값이 들어가 있고, 비밀번호가 없으면
- * 로그인할 때마다 메일함을 열어야 한다. 표시 여부는 AuthContext의 emailOnboarding이 정한다.
+ * 이메일 가입자 중 이름·비밀번호를 아직 정하지 않은 사람에게 로그인 직후 받는 모달.
+ * 지금 가입 화면은 이름과 비밀번호를 가입 때 받아 플래그를 채우므로 새 가입자에게는 뜨지 않는다.
+ * 대상은 예전 메일 링크로 가입했거나, 가입 도중 코드 단계 뒤에 나가서 users.name이 임시값이거나
+ * 비밀번호가 없는 계정이다.
+ * 비밀번호가 없으면 다음 로그인 때 "비밀번호 찾기"로 설정해야 한다.
+ * 표시 여부는 AuthContext의 emailOnboarding이 정한다.
  */
 export default function EmailOnboardingModal() {
   const { user, refreshProfile, emailOnboarding } = useAuth();
@@ -127,7 +130,7 @@ export default function EmailOnboardingModal() {
           <DialogDescription className="text-center">
             {needsName
               ? '모임에서 표시될 이름을 알려주세요.'
-              : '비밀번호를 설정하면 다음부터 메일을 열지 않고 로그인할 수 있습니다.'}
+              : '비밀번호를 설정하면 다음부터 이메일과 비밀번호로 로그인할 수 있습니다.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -172,7 +175,8 @@ export default function EmailOnboardingModal() {
                 />
               </div>
               <p className="text-xs text-gray-500">
-                비밀번호가 없어도 지금처럼 이메일 링크로 로그인할 수 있고, 나중에 프로필에서 설정할 수 있습니다.
+                비밀번호를 설정하지 않으면 다음 로그인 때 &lsquo;비밀번호 찾기&rsquo;로 설정해야 합니다. 나중에
+                프로필에서도 설정할 수 있습니다.
               </p>
             </>
           )}

@@ -10,7 +10,7 @@
   `{ onConflict: 'id', ignoreDuplicates: true }`. It used to overwrite `name`/`profile_image` with
   the social values on every login, which silently reset whatever the user had set on `/profile`.
   Don't turn it back into a plain upsert, and don't add "refresh from social" there.
-- **Email (magic-link) onboarding state lives in Supabase auth `user_metadata`** under
+- **Email onboarding state lives in Supabase auth `user_metadata`** under
   `name_confirmed`, `password_set` and `password_prompt_skipped` — chosen so no schema change was
   needed. A signed-in user can edit their own `user_metadata`, so these flags drive **what the UI
   shows only**; never use them for authorization. `AuthContext.emailOnboarding`
@@ -27,19 +27,39 @@
   `false` while `loading` is true, so this does not reintroduce the `useAuth()` loading race
   described in `CLAUDE.md`. The modal never mounts on `/auth/login`, `/auth/callback` or
   `/random-picker`, because `AppShell` returns early for `NO_GLOBAL_HEADER_ROUTES`.
-- **Password sign-in goes through `/auth/callback`.** `/auth/login` calls
-  `signInWithPassword` and then `router.replace('/auth/callback')`, so first-login row creation and
-  the game-manager migration redirect stay in one place. The Auth Redirect URLs allow-list problem
-  in `CLAUDE.md` doesn't apply to this path (no redirect happens), only to the Kakao and magic-link
-  paths.
+- **Email signup / password reset use a one-time code, not a link, and everything happens inside
+  `/auth/login`.** Steps: email → `signInWithOtp` (`sendEmailCode`; `shouldCreateUser: true` for
+  signup, `false` for reset) → code → `verifyOtp` type `email` (`verifyEmailCode`, which logs the user
+  in) → password form → `updateUser({ password, data })` → `router.replace('/auth/callback')`. Signup's
+  `data` is `{ name, name_confirmed: true, password_set: true }` so `EmailOnboardingModal` stays closed;
+  reset sends only `password_set`. **The `updateUser` must finish before the redirect:** the callback
+  creates the `users` row from the session's `user_metadata.name`, and `updateUser` refreshes that
+  stored session, so a real name lands in the row (the callback never overwrites an existing row, so a
+  too-early redirect would fix the temp name in place). A signup code for an account that already
+  finished signup (non-email provider or `password_set === true`) skips the password form and goes
+  straight to the callback, otherwise the form would overwrite a real user's name and password. A signup
+  abandoned after the code step (tab closed, browser back) leaves a logged-in user with no password,
+  no name and **no `users` row**, because the callback never ran. The onboarding modal then opens but
+  its name save fails with "로그아웃 후 다시 로그인해주세요". Recovery is to run signup again with the
+  same email: the account has no `password_set`, so it reaches the password form. The page hides
+  "홈으로 돌아가기" during the password step to make this less likely. It is not prevented. Reset for an unknown email fails with
+  `otp_disabled`/`signup_disabled`, shown as "가입되지 않은 이메일입니다".
+- **Password sign-in also goes through `/auth/callback`** (`signInWithPassword`, then
+  `router.replace('/auth/callback')`), so first-login row creation and the game-manager migration
+  redirect stay in one place. The Auth Redirect URLs allow-list problem in `CLAUDE.md` now only applies
+  to Kakao; email auth no longer redirects.
 - **Supabase dashboard settings this depends on** (no code error if they drift): email/password
-  sign-in enabled; Minimum password length equal to `MIN_PASSWORD_LENGTH` in
+  sign-in enabled; **both email templates, "Magic Link" and "Confirm signup" (a new user of
+  `signInWithOtp` may get the signup one), must contain `{{ .Token }}`** — with only the link,
+  users get a mail with no code and the code step can't be completed; OTP length (the input accepts
+  6–10 digits) and expiry are dashboard settings too; Minimum password length equal to `MIN_PASSWORD_LENGTH` in
   `src/utils/password.ts` (6); "Secure password change" on, which makes a password change from an
   old session fail with `reauthentication_needed` (mapped to a "log in again" message in
-  `describePasswordError`). Change the dashboard value and the constant together.
-- **Known gaps, not verified or not fixed:** an account that signed up with Kakao and later used a
-  magic link with the same address may keep `provider === 'kakao'`, so it would get no password card
-  (unchecked). A second device can ask for a password again until its session refreshes. Changing a
+  `describePasswordError`; signup/reset are unaffected since `verifyOtp` just made a fresh session). Change the dashboard value and the constant together.
+- **Known gaps, not verified or not fixed:** an account that signed up with Kakao and later used an
+  email code with the same address may keep `provider === 'kakao'`, so it would get no password card
+  (unchecked). Accounts created by the old magic-link flow have no password until they use
+  "비밀번호 찾기" or the onboarding modal. A second device can ask for a password again until its session refreshes. Changing a
   password does not ask for the current one. Account deletion is out of scope. Design and plan:
   `docs/superpowers/specs/2026-08-13-email-auth-onboarding-design.md` and
   `docs/superpowers/plans/2026-10-08-email-auth-onboarding.md` (local-only, gitignored).
