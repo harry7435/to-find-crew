@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <LegalLayout title="개인정보처리방침" effectiveDate="2026년 11월 10일">
+    <LegalLayout title="개인정보처리방침" effectiveDate="2026년 12월 9일">
       <p>
         To Find Crew(이하 &ldquo;서비스&rdquo;)는 「개인정보 보호법」에 따라 이용자의 개인정보를 보호하고 이와 관련한
         고충을 신속하게 처리할 수 있도록 다음과 같이 개인정보처리방침을 수립·공개합니다.
@@ -159,7 +159,7 @@ export default function PrivacyPage() {
         <p>서비스는 아래 목적으로 이용자의 브라우저 저장소를 사용합니다.</p>
         <ul className="list-disc space-y-1 pl-5">
           <li>로그인 없이 이용하는 &ldquo;게임 관리&rdquo; 기능의 참가자 명단, 코트 상태, 경기 기록 임시 저장</li>
-          <li>로그인하지 않은 이용자가 참가한 모임을 다시 찾아갈 수 있도록 하는 즐겨찾기 목록</li>
+          <li>게스트로 참가하거나 관전한 모임을 다시 찾아갈 수 있도록 하는 즐겨찾기 목록</li>
           <li>
             내 차례 알림을 켠 모임과 선택한 참가자 이름 표시(알림 수신 정보 자체는 1항 마목에 따라 서버에 저장됩니다)
           </li>

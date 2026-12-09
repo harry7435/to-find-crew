@@ -92,14 +92,21 @@ export default function SessionDetailPage() {
     checkUserProfile();
   }, [fetchSession, checkUserProfile]);
 
-  // 로그인 없이 현황판을 보는 방문자는 이 기기의 즐겨찾기에 자동 추가해 홈에서 바로 돌아올 수 있게 한다.
-  // authLoading이 끝나기 전에는 user가 null이라 로그인 사용자가 섞일 수 있어 반드시 기다린다. (제거는 즐겨찾기 페이지에서)
-  const sessionIdForFavorite = session?.id;
-  const sessionStatus = session?.status;
+  // 관전자(로그아웃 방문자, 또는 운영진·참가자가 아닌 로그인 사용자)로 현황판을 보면 이 기기의 즐겨찾기에
+  // 자동 추가해 홈에서 바로 돌아올 수 있게 한다. 운영진·참가자는 홈의 '내 모임'에 이미 나오므로 넣지 않는다.
+  // authLoading이 끝나기 전에는 user가 null이라 역할 판단이 틀릴 수 있어 반드시 기다린다. (제거는 즐겨찾기 페이지에서)
+  const viewerId = user?.id;
   useEffect(() => {
-    if (authLoading || user || !sessionIdForFavorite || sessionStatus === 'completed') return;
-    addFavoriteSessionId(sessionIdForFavorite);
-  }, [authLoading, user, sessionIdForFavorite, sessionStatus]);
+    if (authLoading || !session || session.status === 'completed') return;
+    if (viewerId) {
+      const isMine =
+        session.creator_id === viewerId ||
+        (session.session_organizers ?? []).some((o) => o.user_id === viewerId) ||
+        (session.session_participants ?? []).some((p) => p.user_id === viewerId);
+      if (isMine) return;
+    }
+    addFavoriteSessionId(session.id);
+  }, [authLoading, viewerId, session]);
 
   // 참가자 목록 실시간 반영 (다른 브라우저에서 참가/게스트 등록/퇴장 시 자동 새로고침)
   useEffect(() => {

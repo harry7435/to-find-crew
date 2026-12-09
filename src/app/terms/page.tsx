@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
   return (
-    <LegalLayout title="서비스 이용약관" effectiveDate="2026년 8월 14일">
+    <LegalLayout title="서비스 이용약관" effectiveDate="2026년 12월 9일">
       <LegalSection heading="제1조 (목적)">
         <p>
           이 약관은 To Find Crew(이하 &ldquo;서비스&rdquo;)가 제공하는 배드민턴 모임 및 경기 운영 관련 서비스의 이용
@@ -83,7 +83,7 @@ export default function TermsPage() {
             로그인 없이 이용하는 게임 관리 기능의 데이터는 이용자의 브라우저에만 저장됩니다. 브라우저 저장 데이터 삭제,
             시크릿 모드 종료, 기기 변경 등의 사유로 소멸할 수 있으며 운영자는 이를 복구할 수 없습니다.
           </li>
-          <li>게스트의 즐겨찾기 목록 역시 브라우저에만 저장되므로 기기·브라우저 간에 공유되지 않습니다.</li>
+          <li>즐겨찾기 목록 역시 브라우저에만 저장되므로 기기·브라우저 간에 공유되지 않습니다.</li>
         </ul>
       </LegalSection>
 

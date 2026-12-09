@@ -7,11 +7,14 @@
   (`/api/badminton/sessions/my-sessions`) can't help them find their way back to a session.
   `addFavoriteSessionId()` has two callers: right after a successful guest join
   (`InvitePage.handleGuestJoin` in `src/app/badminton/invite/[code]/page.tsx`), and in
-  `src/app/badminton/[id]/page.tsx` for *logged-out* spectators of a non-completed session
-  (gated on `authLoading` being false and `user` null, so a logged-in user is never added during
-  the auth-loading window). Removal is only the X button on `/badminton/favorites`; revisiting a
-  session re-adds it, which is accepted. The home page (`src/components/home/MySessionsEntry.tsx`)
-  reads these favorites to show up to 3 active sessions to guests.
+  `src/app/badminton/[id]/page.tsx` for spectators of a non-completed session — logged-out
+  visitors, and logged-in users who are not the creator/organizer/participant (gated on
+  `authLoading` being false, so the role check never runs with a not-yet-loaded `user`).
+  Removal is only the X button on `/badminton/favorites`; revisiting a session re-adds it, which
+  is accepted. The home page (`src/components/home/MySessionsEntry.tsx`) shows up to 3 active
+  favorites to everyone — logged-in users see them as a second list under '내 모임', minus
+  sessions already in my-sessions. Showing only my-sessions after login made a session spectated
+  while logged out vanish from home (2026-12-09).
 - Known/accepted downside: favorites don't follow the guest across devices/browsers, and clearing
   site data loses them — the only recovery path then is re-requesting the invite link from the
   organizer. This was judged acceptable because the invite link is always the pre-existing fallback

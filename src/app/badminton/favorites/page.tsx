@@ -119,8 +119,8 @@ export default function FavoritesPage() {
       <div className="mb-6">
         <h1 className="text-3xl font-bold">즐겨찾기</h1>
         <p className="text-gray-600 mt-2">
-          게스트로 참가하거나 로그인 없이 현황판을 본 모임이 이 기기에 자동으로 저장됩니다. 초대 링크 없이 여기서 바로
-          들어갈 수 있어요.
+          게스트로 참가하거나 현황판을 관전한 모임이 이 기기에 자동으로 저장됩니다. 초대 링크 없이 여기서 바로 들어갈 수
+          있어요.
         </p>
       </div>
 
@@ -139,7 +139,7 @@ export default function FavoritesPage() {
               <Star className="h-12 w-12 mx-auto mb-4 text-gray-300" />
               <p className="text-gray-600">아직 즐겨찾기한 모임이 없습니다</p>
               <p className="text-sm text-gray-500 mt-1">
-                게스트로 참가하거나 로그인 없이 현황판을 보면 자동으로 여기에 추가돼요
+                게스트로 참가하거나 현황판을 관전하면 자동으로 여기에 추가돼요
               </p>
             </div>
           </CardContent>
