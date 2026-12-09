@@ -2,8 +2,11 @@
 
 - **Display name and photo come from the `users` table, not from OAuth `user_metadata`.**
   `AuthContext` (`src/contexts/AuthContext.tsx`) exposes `profile` (`users.name` / `profile_image`)
-  and `refreshProfile()`. `Header.tsx` prefers `profile` and falls back to the Kakao/Google
-  `user_metadata` only until it loads. After any code path edits those columns, call
+  and `refreshProfile()`. `Header.tsx` prefers `profile`. For the name it falls back to the Kakao/Google
+  `user_metadata` until `profile` loads. For the photo it doesn't: the Kakao picture is refreshed
+  on every login, while `users.profile_image` keeps the sign-up value, so falling back made the header
+  flash the newer picture and then switch to the older one. The avatar shows initials until
+  `profile` loads. After any code path edits those columns, call
   `refreshProfile()` or the header stays stale. The token's `user_metadata` is a snapshot from login
   time and never reflects a profile edit.
 - **`/auth/callback` must only create the `users` row, never overwrite it.** It upserts with

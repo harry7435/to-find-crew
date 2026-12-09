@@ -28,7 +28,9 @@ export default function Header() {
 
   // users 테이블 값을 우선하고, 아직 못 불러왔으면 소셜 계정 메타데이터로 대신한다.
   const displayName = profile?.name || user?.user_metadata?.nickname || user?.user_metadata?.full_name;
-  const avatarUrl = profile?.profile_image || user?.user_metadata?.picture || user?.user_metadata?.avatar_url;
+  // 사진은 메타데이터로 대신하지 않는다. 카카오 사진은 로그인마다 최신으로 바뀌지만 users.profile_image는
+  // 가입 때 값이라, 대신 보여주면 최신 사진이 떴다가 예전 사진으로 돌아간다. 불러오기 전엔 이름 첫 글자를 보여준다.
+  const avatarUrl = profile?.profile_image ?? undefined;
 
   const handleSignOut = async () => {
     try {
