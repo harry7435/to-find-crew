@@ -25,6 +25,8 @@ interface EmailOnboarding {
 interface AuthContextType {
   user: User | null;
   profile: AuthProfile | null;
+  /** 로그인은 확인됐지만 users 프로필을 아직 못 불러온 상태. 헤더 사진 자리에 스켈레톤을 띄우는 데 쓴다. */
+  profileLoading: boolean;
   refreshProfile: () => Promise<void>;
   loading: boolean;
   signInWithKakao: () => Promise<void>;
@@ -61,6 +63,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<AuthProfile | null>(null);
+  // 마지막으로 프로필을 불러온 회원 id. 지금 회원과 다르면 아직 불러오는 중이다.
+  const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const userId = user?.id;
   const [dismissedUserId, setDismissedUserId] = useState<string | null>(readDismissedUserId);
 
@@ -87,11 +91,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshProfile = useCallback(async () => {
     if (!userId) {
       setProfile(null);
+      setProfileUserId(null);
       return;
     }
     const { data } = await supabase.from('users').select('name, profile_image').eq('id', userId).maybeSingle();
     setProfile(data ?? null);
+    setProfileUserId(userId);
   }, [userId]);
+  const profileLoading = !!userId && profileUserId !== userId;
 
   useEffect(() => {
     refreshProfile();
@@ -202,6 +209,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value = {
     user,
     profile,
+    profileLoading,
     refreshProfile,
     loading,
     signInWithKakao,
