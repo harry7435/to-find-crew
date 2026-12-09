@@ -65,81 +65,13 @@ function ThinEntry() {
   );
 }
 
-// 홈 상단의 "이어서 들어가기" 목록. 로그인 사용자는 my-sessions, 게스트는 이 기기의 즐겨찾기를 보여준다.
-// auth/데이터 로딩 중에는 null을 돌려줘서, 로그아웃 방문자에게 잠깐 보였다 사라지는 깜빡임을 막는다.
-export default function MySessionsEntry() {
-  const { user, loading: authLoading } = useAuth();
-  const userId = user?.id;
-  const [sessions, setSessions] = useState<HomeSession[] | null>(null);
-
-  useEffect(() => {
-    if (authLoading) return;
-    let cancelled = false;
-    setSessions(null);
-
-    const loadMine = async () => {
-      try {
-        const response = await fetch('/api/badminton/sessions/my-sessions').catch((error) => {
-          recordApiFailure('GET', '/api/badminton/sessions/my-sessions', 'network');
-          throw error;
-        });
-        if (!response.ok) {
-          recordApiFailure('GET', '/api/badminton/sessions/my-sessions', response.status);
-          throw new Error(`my-sessions ${response.status}`);
-        }
-        const result = await response.json();
-        if (!cancelled) setSessions(pickActive((result.sessions ?? []) as HomeSession[]));
-      } catch (error) {
-        console.error('Home my sessions fetch error:', error);
-        if (!cancelled) setSessions([]);
-      }
-    };
-
-    const loadFavorites = async () => {
-      const ids = getFavoriteSessionIds();
-      if (ids.length === 0) {
-        setSessions([]);
-        return;
-      }
-      try {
-        const { data, error } = await supabase
-          .from('badminton_sessions')
-          .select('id, name, venue_name, session_date, status')
-          .in('id', ids)
-          .neq('status', 'completed');
-        if (error) throw error;
-        if (!cancelled) setSessions(pickActive((data ?? []) as HomeSession[]));
-      } catch (error) {
-        console.error('Home favorites fetch error:', error);
-        reportError('홈 즐겨찾기 모임 조회에 실패했습니다', error);
-        if (!cancelled) setSessions([]);
-      }
-    };
-
-    if (userId) loadMine();
-    else loadFavorites();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [authLoading, userId]);
-
-  if (authLoading || sessions === null) return null;
-
-  if (sessions.length === 0) {
-    // 로그인 사용자는 진행 중인 모임이 없거나 조회에 실패해도 입구를 유지한다. 게스트는 아무것도 그리지 않는다.
-    return userId ? <ThinEntry /> : null;
-  }
-
+function SessionList({ title, href, sessions }: { title: string; href: string; sessions: HomeSession[] }) {
   return (
-    <section
-      aria-label={userId ? '내 모임' : '즐겨찾기한 모임'}
-      className="rounded-xl border border-gray-200 bg-white/70 px-4 py-3"
-    >
+    <section aria-label={title} className="rounded-xl border border-gray-200 bg-white/70 px-4 py-3">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-foreground">{userId ? '내 모임' : '즐겨찾기한 모임'}</h2>
+        <h2 className="text-sm font-semibold text-foreground">{title}</h2>
         <Link
-          href={userId ? '/badminton/my-sessions' : '/badminton/favorites'}
+          href={href}
           className="flex items-center text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           전체 보기
@@ -177,5 +109,93 @@ export default function MySessionsEntry() {
         ))}
       </ul>
     </section>
+  );
+}
+
+async function loadMine(): Promise<HomeSession[]> {
+  try {
+    const response = await fetch('/api/badminton/sessions/my-sessions').catch((error) => {
+      recordApiFailure('GET', '/api/badminton/sessions/my-sessions', 'network');
+      throw error;
+    });
+    if (!response.ok) {
+      recordApiFailure('GET', '/api/badminton/sessions/my-sessions', response.status);
+      throw new Error(`my-sessions ${response.status}`);
+    }
+    const result = await response.json();
+    return ((result.sessions ?? []) as HomeSession[]).filter((s) => s.status !== 'completed');
+  } catch (error) {
+    console.error('Home my sessions fetch error:', error);
+    return [];
+  }
+}
+
+async function loadFavorites(): Promise<HomeSession[]> {
+  const ids = getFavoriteSessionIds();
+  if (ids.length === 0) return [];
+  try {
+    const { data, error } = await supabase
+      .from('badminton_sessions')
+      .select('id, name, venue_name, session_date, status')
+      .in('id', ids)
+      .neq('status', 'completed');
+    if (error) throw error;
+    return (data ?? []) as HomeSession[];
+  } catch (error) {
+    console.error('Home favorites fetch error:', error);
+    reportError('홈 최근 본 모임 조회에 실패했습니다', error);
+    return [];
+  }
+}
+
+// 홈의 "이어서 들어가기" 목록. '내 모임'은 계정 기준(만든·운영하는·로그인해서 참가한 모임), '최근 본 모임'은
+// 이 기기 기준(게스트로 참가했거나 관전한 모임, localStorage)이다. 로그인 사용자는 둘 다, 게스트는 최근 본 모임만
+// 보여준다. 게스트 참가·관전한 모임은 my-sessions에 없어서, 로그인했다고 최근 본 모임을 숨기면 그 모임으로
+// 돌아갈 길이 홈에서 사라진다. 내 모임과 겹치는 모임은 최근 본 모임 쪽에서 뺀다.
+// auth/데이터 로딩 중에는 null을 돌려줘서, 로그아웃 방문자에게 잠깐 보였다 사라지는 깜빡임을 막는다.
+// 두 목록이 다 준비된 뒤 한 번에 그려서, 최근 본 모임이 늦게 붙으며 아래 버튼이 밀리지 않게 한다.
+export default function MySessionsEntry() {
+  const { user, loading: authLoading } = useAuth();
+  const userId = user?.id;
+  const [data, setData] = useState<{ mine: HomeSession[]; favorites: HomeSession[] } | null>(null);
+
+  useEffect(() => {
+    if (authLoading) return;
+    let cancelled = false;
+    setData(null);
+
+    Promise.all([userId ? loadMine() : Promise.resolve([]), loadFavorites()]).then(([mine, favorites]) => {
+      if (!cancelled) setData({ mine, favorites });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, userId]);
+
+  if (authLoading || data === null) return null;
+
+  const mineIds = new Set(data.mine.map((s) => s.id));
+  const mine = pickActive(data.mine);
+  const favorites = pickActive(data.favorites.filter((s) => !mineIds.has(s.id)));
+
+  // 로그인 사용자는 진행 중인 모임이 없거나 조회에 실패해도 '내 모임' 입구를 유지한다.
+  const mineBlock = userId ? (
+    mine.length > 0 ? (
+      <SessionList title="내 모임" href="/badminton/my-sessions" sessions={mine} />
+    ) : (
+      <ThinEntry />
+    )
+  ) : null;
+  const favoritesBlock =
+    favorites.length > 0 ? <SessionList title="최근 본 모임" href="/badminton/favorites" sessions={favorites} /> : null;
+
+  if (!mineBlock && !favoritesBlock) return null;
+
+  return (
+    <div className="flex flex-col gap-3">
+      {mineBlock}
+      {favoritesBlock}
+    </div>
   );
 }

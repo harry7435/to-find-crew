@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { ArrowLeft, Calendar, MapPin, Star, Users, X } from 'lucide-react';
+import { ArrowLeft, Calendar, History, MapPin, Users, X } from 'lucide-react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { reportError } from '@/lib/monitoring';
@@ -53,9 +53,9 @@ export default function FavoritesPage() {
         setSessions((data ?? []) as FavoriteSession[]);
       } catch (err) {
         console.error('Favorites fetch error:', err);
-        reportError('즐겨찾기 모임 조회에 실패했습니다', err);
-        setError('즐겨찾기한 모임을 불러올 수 없습니다');
-        toast.error('즐겨찾기한 모임을 불러올 수 없습니다');
+        reportError('최근 본 모임 조회에 실패했습니다', err);
+        setError('최근 본 모임을 불러올 수 없습니다');
+        toast.error('최근 본 모임을 불러올 수 없습니다');
       } finally {
         setIsLoading(false);
       }
@@ -67,7 +67,7 @@ export default function FavoritesPage() {
   const handleRemove = (sessionId: string) => {
     removeFavoriteSessionId(sessionId);
     setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-    toast.success('즐겨찾기에서 제거했습니다');
+    toast.success('목록에서 제거했습니다');
   };
 
   const getStatusBadge = (status: string) => {
@@ -99,7 +99,7 @@ export default function FavoritesPage() {
       <div className="container mx-auto px-4 py-8">
         <div className="text-center">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 mx-auto"></div>
-          <p className="mt-2 text-gray-600">즐겨찾기한 모임을 불러오는 중...</p>
+          <p className="mt-2 text-gray-600">최근 본 모임을 불러오는 중...</p>
         </div>
       </div>
     );
@@ -117,10 +117,10 @@ export default function FavoritesPage() {
       </div>
 
       <div className="mb-6">
-        <h1 className="text-3xl font-bold">즐겨찾기</h1>
+        <h1 className="text-3xl font-bold">최근 본 모임</h1>
         <p className="text-gray-600 mt-2">
-          게스트로 참가하거나 로그인 없이 현황판을 본 모임이 이 기기에 자동으로 저장됩니다. 초대 링크 없이 여기서 바로
-          들어갈 수 있어요.
+          게스트로 참가하거나 현황판을 관전한 모임이 이 기기에 자동으로 저장됩니다. 초대 링크 없이 여기서 바로 들어갈 수
+          있어요.
         </p>
       </div>
 
@@ -136,10 +136,10 @@ export default function FavoritesPage() {
         <Card>
           <CardContent className="py-12">
             <div className="text-center">
-              <Star className="h-12 w-12 mx-auto mb-4 text-gray-300" />
-              <p className="text-gray-600">아직 즐겨찾기한 모임이 없습니다</p>
+              <History className="h-12 w-12 mx-auto mb-4 text-gray-300" />
+              <p className="text-gray-600">아직 본 모임이 없습니다</p>
               <p className="text-sm text-gray-500 mt-1">
-                게스트로 참가하거나 로그인 없이 현황판을 보면 자동으로 여기에 추가돼요
+                게스트로 참가하거나 현황판을 관전하면 자동으로 여기에 추가돼요
               </p>
             </div>
           </CardContent>
@@ -162,12 +162,7 @@ export default function FavoritesPage() {
                         </span>
                       </div>
                     </Link>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleRemove(session.id)}
-                      title="즐겨찾기에서 제거"
-                    >
+                    <Button variant="ghost" size="sm" onClick={() => handleRemove(session.id)} title="목록에서 제거">
                       <X className="h-4 w-4" />
                     </Button>
                   </div>

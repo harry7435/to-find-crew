@@ -32,8 +32,8 @@ test('홈: 모바일 레이아웃', async ({ page }, testInfo) => {
   expect(Math.abs(trial!.height - picker!.height)).toBeLessThanOrEqual(1);
 });
 
-test('홈: DB에 없는 즐겨찾기 ID만 있으면 즐겨찾기 섹션을 그리지 않는다', async ({ page }) => {
-  // 사전 조건: 즐겨찾기가 실제로 시드돼 있어야 조회 경로가 탄다
+test('홈: DB에 없는 최근 본 모임 ID만 있으면 최근 본 모임 섹션을 그리지 않는다', async ({ page }) => {
+  // 사전 조건: 최근 본 모임 ID가 실제로 시드돼 있어야 조회 경로가 탄다
   await page.addInitScript(() => {
     window.localStorage.setItem('guest_favorite_sessions', JSON.stringify(['00000000-0000-0000-0000-000000000000']));
   });
@@ -44,8 +44,37 @@ test('홈: DB에 없는 즐겨찾기 ID만 있으면 즐겨찾기 섹션을 그�
   expect(await page.evaluate(() => window.localStorage.getItem('guest_favorite_sessions'))).toContain('0000');
   await queried;
   await expect(page.getByRole('link', { name: /모임 만들기/ })).toBeVisible();
-  await expect(page.getByText('즐겨찾기한 모임')).toHaveCount(0);
+  // 헤더 링크도 같은 글자라 텍스트가 아닌 홈 섹션(region)으로 찾는다
+  await expect(page.getByRole('region', { name: '최근 본 모임' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: '전체 보기' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /내 모임/ })).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test('홈: 이 기기에서 본 모임이 있으면 최근 본 모임 섹션에 보인다', async ({ page }) => {
+  // 실제 DB에 기대지 않도록 Supabase 조회 응답을 가짜 모임 하나로 바꾼다
+  await page.addInitScript(() => {
+    window.localStorage.setItem('guest_favorite_sessions', JSON.stringify(['fake-session-id']));
+  });
+  await page.route('**/rest/v1/badminton_sessions*', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: 'fake-session-id',
+          name: '테스트 모임',
+          venue_name: '테스트 체육관',
+          session_date: new Date().toISOString(),
+          status: 'open',
+        },
+      ],
+    }),
+  );
+  await page.goto('/');
+  const section = page.getByRole('region', { name: '최근 본 모임' });
+  await expect(section).toBeVisible();
+  await expect(section.getByRole('link', { name: /테스트 모임/ })).toHaveAttribute(
+    'href',
+    '/badminton/fake-session-id',
+  );
+  await expect(section.getByRole('link', { name: '전체 보기' })).toHaveAttribute('href', '/badminton/favorites');
 });

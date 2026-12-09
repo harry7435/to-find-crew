@@ -69,7 +69,7 @@ export default function Home() {
           </Link>
         </div>
 
-        {/* 진행 중인 내 모임/즐겨찾기 바로가기. 로그인 여부를 클라이언트에서 알아낸 뒤에야 그려지므로,
+        {/* 진행 중인 내 모임/최근 본 모임 바로가기. 로그인 여부를 클라이언트에서 알아낸 뒤에야 그려지므로,
             역할 카드 위에 두면 나타나는 순간 카드가 밀려 잘못 누르게 된다. 그래서 카드 아래에 둔다. */}
         <div className="max-w-2xl mx-auto mt-4 empty:hidden">
           <MySessionsEntry />
