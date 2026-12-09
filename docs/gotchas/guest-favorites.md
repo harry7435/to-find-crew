@@ -5,8 +5,13 @@
   intentional, not a stopgap. It's the only session-recovery mechanism available to a *guest*
   (non-logged-in) participant: guests have no account, so `my-sessions`
   (`/api/badminton/sessions/my-sessions`) can't help them find their way back to a session.
-  `addFavoriteSessionId()` is called once, right after a successful guest join
-  (`InvitePage.handleGuestJoin` in `src/app/badminton/invite/[code]/page.tsx`).
+  `addFavoriteSessionId()` has two callers: right after a successful guest join
+  (`InvitePage.handleGuestJoin` in `src/app/badminton/invite/[code]/page.tsx`), and in
+  `src/app/badminton/[id]/page.tsx` for *logged-out* spectators of a non-completed session
+  (gated on `authLoading` being false and `user` null, so a logged-in user is never added during
+  the auth-loading window). Removal is only the X button on `/badminton/favorites`; revisiting a
+  session re-adds it, which is accepted. The home page (`src/components/home/MySessionsEntry.tsx`)
+  reads these favorites to show up to 3 active sessions to guests.
 - Known/accepted downside: favorites don't follow the guest across devices/browsers, and clearing
   site data loses them — the only recovery path then is re-requesting the invite link from the
   organizer. This was judged acceptable because the invite link is always the pre-existing fallback

@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { createRealtimeStatusReporter, recordApiFailure, reportError } from '@/lib/monitoring';
 import { QRCodeSVG } from 'qrcode.react';
+import { addFavoriteSessionId } from '@/utils/guestFavorites';
 
 export default function SessionDetailPage() {
   const params = useParams();
@@ -90,6 +91,15 @@ export default function SessionDetailPage() {
     fetchSession();
     checkUserProfile();
   }, [fetchSession, checkUserProfile]);
+
+  // 로그인 없이 현황판을 보는 방문자는 이 기기의 즐겨찾기에 자동 추가해 홈에서 바로 돌아올 수 있게 한다.
+  // authLoading이 끝나기 전에는 user가 null이라 로그인 사용자가 섞일 수 있어 반드시 기다린다. (제거는 즐겨찾기 페이지에서)
+  const sessionIdForFavorite = session?.id;
+  const sessionStatus = session?.status;
+  useEffect(() => {
+    if (authLoading || user || !sessionIdForFavorite || sessionStatus === 'completed') return;
+    addFavoriteSessionId(sessionIdForFavorite);
+  }, [authLoading, user, sessionIdForFavorite, sessionStatus]);
 
   // 참가자 목록 실시간 반영 (다른 브라우저에서 참가/게스트 등록/퇴장 시 자동 새로고침)
   useEffect(() => {

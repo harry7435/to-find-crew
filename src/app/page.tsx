@@ -32,7 +32,7 @@ export default function Home() {
 
       {/* 역할별 입구 — 처음 온 사람이 "나는 운영진인가 참여자인가"만 고르면 되게 한다 */}
       <section className="container mx-auto p-4">
-        {/* 로그인한 사람에게만 보이는 역할 중립 입구 — 두 역할 카드보다 눈에 덜 띄게 위에 얇게 둔다 */}
+        {/* 진행 중인 내 모임/즐겨찾기 바로가기 — 두 역할 카드보다 눈에 덜 띄게 위에 얇게 둔다 */}
         <div className="max-w-2xl mx-auto mb-4 empty:hidden">
           <MySessionsEntry />
         </div>
