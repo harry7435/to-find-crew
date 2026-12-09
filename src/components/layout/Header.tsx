@@ -13,7 +13,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import Link from 'next/link';
-import { Calendar, FileText, LogOut, MessageCircle, Shield, Star, User } from 'lucide-react';
+import { Calendar, FileText, History, LogOut, MessageCircle, Shield, User } from 'lucide-react';
 import { toast } from 'sonner';
 
 const FEEDBACK_URL = 'https://open.kakao.com/o/s9oD9DIi';
@@ -88,8 +88,8 @@ export default function Header() {
               href="/badminton/favorites"
               className="text-sm text-muted-foreground hover:text-foreground flex items-center gap-1.5"
             >
-              <Star className="h-4 w-4" />
-              <span className="hidden sm:inline">즐겨찾기</span>
+              <History className="h-4 w-4" />
+              <span className="hidden sm:inline">최근 본 모임</span>
             </Link>
           )}
 
@@ -134,8 +134,8 @@ export default function Header() {
 
                   <DropdownMenuItem asChild className="cursor-pointer">
                     <Link href="/badminton/favorites">
-                      <Star className="mr-2 h-4 w-4" />
-                      <span>즐겨찾기</span>
+                      <History className="mr-2 h-4 w-4" />
+                      <span>최근 본 모임</span>
                     </Link>
                   </DropdownMenuItem>
 

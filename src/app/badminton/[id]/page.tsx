@@ -92,9 +92,9 @@ export default function SessionDetailPage() {
     checkUserProfile();
   }, [fetchSession, checkUserProfile]);
 
-  // 관전자(로그아웃 방문자, 또는 운영진·참가자가 아닌 로그인 사용자)로 현황판을 보면 이 기기의 즐겨찾기에
+  // 관전자(로그아웃 방문자, 또는 운영진·참가자가 아닌 로그인 사용자)로 현황판을 보면 이 기기의 '최근 본 모임'에
   // 자동 추가해 홈에서 바로 돌아올 수 있게 한다. 운영진·참가자는 홈의 '내 모임'에 이미 나오므로 넣지 않는다.
-  // authLoading이 끝나기 전에는 user가 null이라 역할 판단이 틀릴 수 있어 반드시 기다린다. (제거는 즐겨찾기 페이지에서)
+  // authLoading이 끝나기 전에는 user가 null이라 역할 판단이 틀릴 수 있어 반드시 기다린다. (제거는 최근 본 모임 페이지에서)
   const viewerId = user?.id;
   useEffect(() => {
     if (authLoading || !session || session.status === 'completed') return;

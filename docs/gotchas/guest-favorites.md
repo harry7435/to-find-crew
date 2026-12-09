@@ -1,5 +1,14 @@
 # Guest Favorites (`/badminton/favorites`) — localStorage-only by design
 
+- **UI name ≠ code name.** Users see this as **'최근 본 모임'** (renamed from '즐겨찾기' on 2026-12-09)
+  because entries are added automatically, never by a user-pressed star — '즐겨찾기' read as "sessions
+  I starred". The route `/badminton/favorites`, the `guestFavorites.ts` helpers and the
+  `guest_favorite_sessions` key keep the old name on purpose: renaming them would break shared/
+  bookmarked links and orphan every browser's existing list. '내 모임' is account-based
+  (created / organizer / logged-in participant); '최근 본 모임' is device-based (guest-joined or
+  spectated). Guest-joined sessions never appear in '내 모임' because `guest_participants` has no
+  link to a user account.
+
 - `src/utils/guestFavorites.ts` stores favorited session IDs in a single `localStorage` key
   (`guest_favorite_sessions`) in the browser, with no server-side table or sync — this is
   intentional, not a stopgap. It's the only session-recovery mechanism available to a *guest*

@@ -143,16 +143,17 @@ async function loadFavorites(): Promise<HomeSession[]> {
     return (data ?? []) as HomeSession[];
   } catch (error) {
     console.error('Home favorites fetch error:', error);
-    reportError('홈 즐겨찾기 모임 조회에 실패했습니다', error);
+    reportError('홈 최근 본 모임 조회에 실패했습니다', error);
     return [];
   }
 }
 
-// 홈의 "이어서 들어가기" 목록. 로그인 사용자는 '내 모임'(my-sessions)과 이 기기의 '즐겨찾기한 모임'을 둘 다,
-// 게스트는 즐겨찾기만 보여준다. 로그아웃 상태로 관전한 모임은 my-sessions에 없어서, 로그인했다고 즐겨찾기를
-// 숨기면 그 모임으로 돌아갈 길이 홈에서 사라진다. 내 모임과 겹치는 모임은 즐겨찾기 쪽에서 뺀다.
+// 홈의 "이어서 들어가기" 목록. '내 모임'은 계정 기준(만든·운영하는·로그인해서 참가한 모임), '최근 본 모임'은
+// 이 기기 기준(게스트로 참가했거나 관전한 모임, localStorage)이다. 로그인 사용자는 둘 다, 게스트는 최근 본 모임만
+// 보여준다. 게스트 참가·관전한 모임은 my-sessions에 없어서, 로그인했다고 최근 본 모임을 숨기면 그 모임으로
+// 돌아갈 길이 홈에서 사라진다. 내 모임과 겹치는 모임은 최근 본 모임 쪽에서 뺀다.
 // auth/데이터 로딩 중에는 null을 돌려줘서, 로그아웃 방문자에게 잠깐 보였다 사라지는 깜빡임을 막는다.
-// 두 목록이 다 준비된 뒤 한 번에 그려서, 즐겨찾기가 늦게 붙으며 아래 버튼이 밀리지 않게 한다.
+// 두 목록이 다 준비된 뒤 한 번에 그려서, 최근 본 모임이 늦게 붙으며 아래 버튼이 밀리지 않게 한다.
 export default function MySessionsEntry() {
   const { user, loading: authLoading } = useAuth();
   const userId = user?.id;
@@ -187,9 +188,7 @@ export default function MySessionsEntry() {
     )
   ) : null;
   const favoritesBlock =
-    favorites.length > 0 ? (
-      <SessionList title="즐겨찾기한 모임" href="/badminton/favorites" sessions={favorites} />
-    ) : null;
+    favorites.length > 0 ? <SessionList title="최근 본 모임" href="/badminton/favorites" sessions={favorites} /> : null;
 
   if (!mineBlock && !favoritesBlock) return null;
 
