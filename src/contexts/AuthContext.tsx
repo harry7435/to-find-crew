@@ -30,7 +30,8 @@ interface AuthContextType {
   refreshProfile: () => Promise<void>;
   loading: boolean;
   signInWithKakao: () => Promise<void>;
-  signInWithEmail: (email: string) => Promise<void>;
+  sendEmailCode: (email: string, options: { createUser: boolean }) => Promise<void>;
+  verifyEmailCode: (email: string, token: string) => Promise<User | null>;
   signInWithPassword: (email: string, password: string) => Promise<void>;
   emailOnboarding: EmailOnboarding;
   signOut: () => Promise<void>;
@@ -159,19 +160,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const signInWithEmail = async (email: string) => {
+  // 가입·비밀번호 찾기 모두 메일로 받은 인증 코드로 본인 확인을 한다(링크가 아니라 코드라서
+  // Redirect URLs 허용 목록과 무관하고, 메일을 연 브라우저와 가입 중인 탭이 달라도 된다).
+  // createUser: false면 가입되지 않은 이메일은 에러로 거절된다(비밀번호 찾기용).
+  const sendEmailCode = async (email: string, { createUser }: { createUser: boolean }) => {
     try {
       setLoading(true);
+      // 코드 입력이 기본 경로지만, 메일 템플릿에 링크가 남아 있어 그걸 눌러도 콜백을 거쳐
+      // users 행이 만들어지도록 emailRedirectTo를 둔다(없으면 Site URL로 가서 콜백을 건너뛴다).
       const { error } = await supabase.auth.signInWithOtp({
         email,
         options: {
+          shouldCreateUser: createUser,
           emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback`,
         },
       });
       if (error) throw error;
     } catch (error) {
-      console.error('Email sign in error:', error);
-      if (!isExpectedAuthError(error)) reportError('이메일 로그인 링크 전송에 실패했습니다', error);
+      console.error('Email code send error:', error);
+      if (!isExpectedAuthError(error)) reportError('이메일 인증 코드 전송에 실패했습니다', error);
+      throw error;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const verifyEmailCode = async (email: string, token: string) => {
+    try {
+      setLoading(true);
+      const { data, error } = await supabase.auth.verifyOtp({ email, token, type: 'email' });
+      if (error) throw error;
+      return data.user;
+    } catch (error) {
+      console.error('Email code verify error:', error);
+      if (!isExpectedAuthError(error)) reportError('이메일 인증 코드 확인에 실패했습니다', error);
       throw error;
     } finally {
       setLoading(false);
@@ -213,7 +235,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refreshProfile,
     loading,
     signInWithKakao,
-    signInWithEmail,
+    sendEmailCode,
+    verifyEmailCode,
     signInWithPassword,
     emailOnboarding,
     signOut,

@@ -22,7 +22,7 @@ export function describePasswordError(error: { code?: string; message: string })
       return '현재 비밀번호와 다른 비밀번호를 입력해주세요';
     case 'reauthentication_needed':
       // 대시보드의 "Secure password change"가 켜져 있으면 오래된 로그인 세션에서 거부된다.
-      return '보안을 위해 다시 로그인이 필요합니다. 로그아웃 후 이메일 링크로 로그인한 뒤 시도해주세요';
+      return '보안을 위해 다시 로그인이 필요합니다. 로그아웃 후 다시 로그인한 뒤 시도해주세요';
     default:
       return '비밀번호 저장에 실패했습니다';
   }

@@ -11,8 +11,8 @@ import { supabase } from '@/lib/supabase';
 import { MIN_PASSWORD_LENGTH, describePasswordError, validateNewPassword } from '@/utils/password';
 
 /**
- * 이메일 가입자의 비밀번호 설정·변경. 온보딩 모달을 닫았거나 "비밀번호 없이 계속"을 고른
- * 사람이 나중에 설정하는 경로다. 카카오 사용자는 OAuth라 비밀번호가 필요 없어 보이지 않는다.
+ * 이메일 가입자의 비밀번호 설정·변경. 비밀번호가 없는 기존 계정이 온보딩 모달을 닫았거나
+ * "비밀번호 없이 계속"을 골랐을 때 나중에 설정하는 경로다. 카카오 사용자는 OAuth라 비밀번호가 필요 없어 보이지 않는다.
  */
 export default function PasswordSection() {
   const { user } = useAuth();
@@ -58,7 +58,9 @@ export default function PasswordSection() {
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-4">
           {!hasPassword && (
-            <p className="text-sm text-gray-600">비밀번호를 설정하면 다음부터 메일을 열지 않고 로그인할 수 있습니다.</p>
+            <p className="text-sm text-gray-600">
+              비밀번호를 설정하면 다음부터 이메일과 비밀번호로 로그인할 수 있습니다.
+            </p>
           )}
           <div className="space-y-2">
             <Label htmlFor="new-password">새 비밀번호</Label>
