@@ -1,8 +1,10 @@
 'use client';
 
+import { useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,13 +26,17 @@ const FEEDBACK_URL = 'https://open.kakao.com/o/s9oD9DIi';
 const HEADER_CLASS = 'border-b fixed bg-white top-0 w-full z-10';
 
 export default function Header() {
-  const { user, profile, loading, signOut } = useAuth();
+  const { user, profile, profileLoading, loading, signOut } = useAuth();
 
   // users 테이블 값을 우선하고, 아직 못 불러왔으면 소셜 계정 메타데이터로 대신한다.
   const displayName = profile?.name || user?.user_metadata?.nickname || user?.user_metadata?.full_name;
   // 사진은 메타데이터로 대신하지 않는다. 카카오 사진은 로그인마다 최신으로 바뀌지만 users.profile_image는
-  // 가입 때 값이라, 대신 보여주면 최신 사진이 떴다가 예전 사진으로 돌아간다. 불러오기 전엔 이름 첫 글자를 보여준다.
+  // 가입 때 값이라, 대신 보여주면 최신 사진이 떴다가 예전 사진으로 돌아간다. 프로필이나 사진을 불러오는 동안엔
+  // 스켈레톤을 두고, 사진이 없을 때만 이름 첫 글자를 보여준다.
   const avatarUrl = profile?.profile_image ?? undefined;
+  // 사진 주소가 깨져 있으면 스켈레톤이 계속 남지 않게 이름 첫 글자로 넘어간다.
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const showAvatarSkeleton = profileLoading || (!!avatarUrl && !avatarFailed);
 
   const handleSignOut = async () => {
     try {
@@ -94,9 +100,16 @@ export default function Header() {
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" className="relative h-8 w-8 rounded-full">
                     <Avatar className="h-8 w-8">
-                      <AvatarImage src={avatarUrl} />
+                      <AvatarImage
+                        src={avatarUrl}
+                        onLoadingStatusChange={(status) => setAvatarFailed(status === 'error')}
+                      />
                       <AvatarFallback>
-                        {displayName?.slice(0, 2) || user.email?.slice(0, 2).toUpperCase() || '🏸'}
+                        {showAvatarSkeleton ? (
+                          <Skeleton className="h-full w-full rounded-full" />
+                        ) : (
+                          displayName?.slice(0, 2) || user.email?.slice(0, 2).toUpperCase() || '🏸'
+                        )}
                       </AvatarFallback>
                     </Avatar>
                   </Button>

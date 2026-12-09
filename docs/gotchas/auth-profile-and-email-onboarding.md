@@ -5,8 +5,9 @@
   and `refreshProfile()`. `Header.tsx` prefers `profile`. For the name it falls back to the Kakao/Google
   `user_metadata` until `profile` loads. For the photo it doesn't: the Kakao picture is refreshed
   on every login, while `users.profile_image` keeps the sign-up value, so falling back made the header
-  flash the newer picture and then switch to the older one. The avatar shows initials until
-  `profile` loads. After any code path edits those columns, call
+  flash the newer picture and then switch to the older one. While `profile` (`AuthContext.profileLoading`) or the image
+  itself is loading, the avatar shows a skeleton; initials appear only when there is no photo or it
+  fails to load. After any code path edits those columns, call
   `refreshProfile()` or the header stays stale. The token's `user_metadata` is a snapshot from login
   time and never reflects a profile edit.
 - **`/auth/callback` must only create the `users` row, never overwrite it.** It upserts with
