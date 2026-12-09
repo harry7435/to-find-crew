@@ -11,7 +11,6 @@ export default function Home() {
     <main className="flex-1 bg-gradient-to-r from-blue-50 to-green-50">
       {/* Hero Section */}
       <section className="container mx-auto px-4 pt-10 pb-4 text-center">
-        <p className="text-sm font-semibold text-muted-foreground mb-2">To Find Crew 🏸</p>
         <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-foreground mb-3">
           배드민턴 모임,
           <br className="sm:hidden" /> 코트·게임 관리를 한 번에
