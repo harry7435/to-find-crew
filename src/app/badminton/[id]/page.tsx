@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { createRealtimeStatusReporter, recordApiFailure, reportError } from '@/lib/monitoring';
 import { QRCodeSVG } from 'qrcode.react';
+import { addFavoriteSessionId } from '@/utils/guestFavorites';
 
 export default function SessionDetailPage() {
   const params = useParams();
@@ -90,6 +91,15 @@ export default function SessionDetailPage() {
     fetchSession();
     checkUserProfile();
   }, [fetchSession, checkUserProfile]);
+
+  // 로그인 없이 현황판을 보는 방문자는 이 기기의 즐겨찾기에 자동 추가해 홈에서 바로 돌아올 수 있게 한다.
+  // authLoading이 끝나기 전에는 user가 null이라 로그인 사용자가 섞일 수 있어 반드시 기다린다. (제거는 즐겨찾기 페이지에서)
+  const sessionIdForFavorite = session?.id;
+  const sessionStatus = session?.status;
+  useEffect(() => {
+    if (authLoading || user || !sessionIdForFavorite || sessionStatus === 'completed') return;
+    addFavoriteSessionId(sessionIdForFavorite);
+  }, [authLoading, user, sessionIdForFavorite, sessionStatus]);
 
   // 참가자 목록 실시간 반영 (다른 브라우저에서 참가/게스트 등록/퇴장 시 자동 새로고침)
   useEffect(() => {
@@ -328,10 +338,13 @@ export default function SessionDetailPage() {
       >
         {/* 헤더 + 번개 모임 정보 요약 (한 줄로 축소) */}
         <div className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-white px-3 py-2">
-          <Button variant="ghost" size="sm" onClick={() => router.back()}>
-            <ArrowLeft className="h-4 w-4 mr-1.5" />
-            뒤로가기
-          </Button>
+          {/* 관전자는 보통 링크·QR로 바로 들어와서 브라우저 기록이 없거나 엉뚱한 곳이라 뒤로가기를 두지 않는다. */}
+          {isOrganizer && (
+            <Button variant="ghost" size="sm" onClick={() => router.back()}>
+              <ArrowLeft className="h-4 w-4 mr-1.5" />
+              뒤로가기
+            </Button>
+          )}
 
           <span className="text-base font-semibold text-gray-900">{session.name}</span>
           {getStatusBadge(session.status)}

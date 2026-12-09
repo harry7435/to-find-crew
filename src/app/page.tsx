@@ -11,7 +11,6 @@ export default function Home() {
     <main className="flex-1 bg-gradient-to-r from-blue-50 to-green-50">
       {/* Hero Section */}
       <section className="container mx-auto px-4 pt-10 pb-4 text-center">
-        <p className="text-sm font-semibold text-muted-foreground mb-2">To Find Crew 🏸</p>
         <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-foreground mb-3">
           배드민턴 모임,
           <br className="sm:hidden" /> 코트·게임 관리를 한 번에
@@ -32,10 +31,6 @@ export default function Home() {
 
       {/* 역할별 입구 — 처음 온 사람이 "나는 운영진인가 참여자인가"만 고르면 되게 한다 */}
       <section className="container mx-auto p-4">
-        {/* 로그인한 사람에게만 보이는 역할 중립 입구 — 두 역할 카드보다 눈에 덜 띄게 위에 얇게 둔다 */}
-        <div className="max-w-2xl mx-auto mb-4 empty:hidden">
-          <MySessionsEntry />
-        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl mx-auto">
           <Link
             href="/badminton/create"
@@ -72,6 +67,12 @@ export default function Home() {
               </CardHeader>
             </Card>
           </Link>
+        </div>
+
+        {/* 진행 중인 내 모임/즐겨찾기 바로가기. 로그인 여부를 클라이언트에서 알아낸 뒤에야 그려지므로,
+            역할 카드 위에 두면 나타나는 순간 카드가 밀려 잘못 누르게 된다. 그래서 카드 아래에 둔다. */}
+        <div className="max-w-2xl mx-auto mt-4 empty:hidden">
+          <MySessionsEntry />
         </div>
 
         {/* 보조 기능 — 공유 보드(위)와 다른, 이 기기 전용 기능이라 구분선 아래 덜 눈에 띄게 둔다 */}

@@ -31,3 +31,21 @@ test('홈: 모바일 레이아웃', async ({ page }, testInfo) => {
   expect(picker).not.toBeNull();
   expect(Math.abs(trial!.height - picker!.height)).toBeLessThanOrEqual(1);
 });
+
+test('홈: DB에 없는 즐겨찾기 ID만 있으면 즐겨찾기 섹션을 그리지 않는다', async ({ page }) => {
+  // 사전 조건: 즐겨찾기가 실제로 시드돼 있어야 조회 경로가 탄다
+  await page.addInitScript(() => {
+    window.localStorage.setItem('guest_favorite_sessions', JSON.stringify(['00000000-0000-0000-0000-000000000000']));
+  });
+  const queried = page.waitForResponse((res) => res.url().includes('/rest/v1/badminton_sessions'));
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+  expect(await page.evaluate(() => window.localStorage.getItem('guest_favorite_sessions'))).toContain('0000');
+  await queried;
+  await expect(page.getByRole('link', { name: /모임 만들기/ })).toBeVisible();
+  await expect(page.getByText('즐겨찾기한 모임')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '전체 보기' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /내 모임/ })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
