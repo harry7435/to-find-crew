@@ -1,0 +1,87 @@
+// 주의: 아래 모델은 `my-sessions` 한 개 엔드포인트를 옮기려고 supabase-schema.sql에서 손으로 옮긴 최소본이다.
+// `pnpm --filter api prisma:pull`(prisma db pull)이 실제 DB 기준으로 이 파일을 통째로 대체한다.
+// 스키마의 원본은 루트의 supabase-schema.sql이다. `prisma migrate` / `db push`는 쓰지 않는다.
+//
+// Prisma는 권한이 높은 role로 접속해 RLS를 우회한다. 그래서 권한 검사는 서비스 코드에서만 한다.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// users에는 id, name만 매핑한다. email, phone 등 나머지 컬럼은 일부러 모델에 넣지 않는다.
+model users {
+  id                 String               @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name               String
+  badminton_sessions badminton_sessions[]
+}
+
+model badminton_sessions {
+  id               String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name             String
+  venue_name       String
+  session_date     DateTime  @db.Timestamptz(6)
+  max_participants Int       @default(20)
+  access_code      String    @unique
+  creator_id       String    @db.Uuid
+  court_count      Int?      @default(1)
+  status           String?   @default("open")
+  created_at       DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime? @default(now()) @db.Timestamptz(6)
+
+  creator              users                  @relation(fields: [creator_id], references: [id], onDelete: Cascade)
+  session_organizers   session_organizers[]
+  session_participants session_participants[]
+  guest_participants   guest_participants[]
+
+  @@index([creator_id])
+  @@index([session_date])
+}
+
+model session_organizers {
+  id         String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  session_id String   @db.Uuid
+  user_id    String   @db.Uuid
+  granted_by String   @db.Uuid
+  granted_at DateTime @default(now()) @db.Timestamptz(6)
+
+  session badminton_sessions @relation(fields: [session_id], references: [id], onDelete: Cascade)
+
+  @@unique([session_id, user_id])
+  @@index([session_id])
+}
+
+model session_participants {
+  id           String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  session_id   String    @db.Uuid
+  user_id      String    @db.Uuid
+  joined_at    DateTime? @default(now()) @db.Timestamptz(6)
+  games_played Int?      @default(0)
+
+  session badminton_sessions @relation(fields: [session_id], references: [id], onDelete: Cascade)
+
+  @@unique([session_id, user_id])
+  @@index([session_id])
+  @@index([user_id])
+}
+
+model guest_participants {
+  id           String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  session_id   String    @db.Uuid
+  name         String
+  gender       String
+  skill_level  Int
+  age_group    String
+  joined_at    DateTime? @default(now()) @db.Timestamptz(6)
+  games_played Int?      @default(0)
+  is_one_time  Boolean   @default(false)
+
+  session badminton_sessions @relation(fields: [session_id], references: [id], onDelete: Cascade)
+
+  @@index([session_id])
+}
