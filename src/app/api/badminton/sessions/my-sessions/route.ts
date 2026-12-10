@@ -16,28 +16,23 @@ export async function GET() {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
 
-    // 내가 운영진으로 지정된 세션 id 목록 (생성자 본인 세션은 여기 들어있지 않음)
-    const { data: organizerRows, error: organizerError } = await supabase
-      .from('session_organizers')
-      .select('session_id')
-      .eq('user_id', user.id);
+    // 내가 운영진으로 지정된 세션 id 목록(생성자 본인 세션은 여기 들어있지 않음)과
+    // 내가 일반 참가자로 참여한 세션 id 목록(생성자/운영진 본인 세션은 여기 들어있지 않음).
+    // 서로 기대지 않으니 같이 보내서 Supabase 왕복을 하나 줄인다(홈 '내 모임'이 이 응답을 기다린다).
+    const [{ data: organizerRows, error: organizerError }, { data: participantRows, error: participantError }] =
+      await Promise.all([
+        supabase.from('session_organizers').select('session_id').eq('user_id', user.id),
+        supabase.from('session_participants').select('session_id').eq('user_id', user.id),
+      ]);
 
     if (organizerError) {
       throw organizerError;
     }
-
-    const organizerSessionIds = (organizerRows ?? []).map((row) => row.session_id);
-
-    // 내가 일반 참가자로 참여한 세션 id 목록 (생성자/운영진 본인 세션은 여기 들어있지 않음)
-    const { data: participantRows, error: participantError } = await supabase
-      .from('session_participants')
-      .select('session_id')
-      .eq('user_id', user.id);
-
     if (participantError) {
       throw participantError;
     }
 
+    const organizerSessionIds = (organizerRows ?? []).map((row) => row.session_id);
     const participantSessionIds = (participantRows ?? []).map((row) => row.session_id);
     const nonCreatorSessionIds = Array.from(new Set([...organizerSessionIds, ...participantSessionIds]));
 
