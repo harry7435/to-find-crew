@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Calendar, ChevronRight, MapPin } from 'lucide-react';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/AuthContext';
 import { recordApiFailure, reportError } from '@/lib/monitoring';
 import { supabase } from '@/lib/supabase';
@@ -112,6 +113,22 @@ function SessionList({ title, href, sessions }: { title: string; href: string; s
   );
 }
 
+// 조회가 끝나기 전 자리 표시. 로그인 사용자는 '내 모임' 입구가 반드시 생기고, 게스트도 이 기기에 본 모임이 있으면
+// 목록이 생길 가능성이 높다. 그런데 결과가 올 때까지 빈칸으로 두면 "내 모임이 없다"로 읽히고 지나쳐 버린다.
+// 실제 목록과 헷갈리지 않게 region이 아닌 status로 두고, 제목만 미리 보여준다.
+function LoadingList({ title }: { title: string }) {
+  return (
+    <div role="status" aria-busy="true" className="rounded-xl border border-gray-200 bg-white/70 px-4 py-3">
+      <div className="mb-2 text-sm font-semibold text-foreground">{title}</div>
+      <span className="sr-only">불러오는 중</span>
+      <div aria-hidden="true" className="flex flex-col gap-2">
+        <Skeleton className="h-[52px] rounded-lg" />
+        <Skeleton className="h-[52px] rounded-lg" />
+      </div>
+    </div>
+  );
+}
+
 async function loadMine(): Promise<HomeSession[]> {
   try {
     const response = await fetch('/api/badminton/sessions/my-sessions').catch((error) => {
@@ -152,7 +169,8 @@ async function loadFavorites(): Promise<HomeSession[]> {
 // 이 기기 기준(게스트로 참가했거나 관전한 모임, localStorage)이다. 로그인 사용자는 둘 다, 게스트는 최근 본 모임만
 // 보여준다. 게스트 참가·관전한 모임은 my-sessions에 없어서, 로그인했다고 최근 본 모임을 숨기면 그 모임으로
 // 돌아갈 길이 홈에서 사라진다. 내 모임과 겹치는 모임은 최근 본 모임 쪽에서 뺀다.
-// auth/데이터 로딩 중에는 null을 돌려줘서, 로그아웃 방문자에게 잠깐 보였다 사라지는 깜빡임을 막는다.
+// auth 확인 중(localStorage만 읽어 금방 끝남)에는 null을 돌려줘서, 로그아웃 방문자에게 잠깐 보였다 사라지는
+// 깜빡임을 막는다. 그 뒤 데이터 조회 중에는 무언가 뜰 게 확실할 때만 스켈레톤을 보여준다.
 // 두 목록이 다 준비된 뒤 한 번에 그려서, 최근 본 모임이 늦게 붙으며 아래 버튼이 밀리지 않게 한다.
 export default function MySessionsEntry() {
   const { user, loading: authLoading } = useAuth();
@@ -173,7 +191,12 @@ export default function MySessionsEntry() {
     };
   }, [authLoading, userId]);
 
-  if (authLoading || data === null) return null;
+  if (authLoading) return null;
+  if (data === null) {
+    if (userId) return <LoadingList title="내 모임" />;
+    if (getFavoriteSessionIds().length > 0) return <LoadingList title="최근 본 모임" />;
+    return null;
+  }
 
   const mineIds = new Set(data.mine.map((s) => s.id));
   const mine = pickActive(data.mine);

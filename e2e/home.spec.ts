@@ -78,3 +78,37 @@ test('홈: 이 기기에서 본 모임이 있으면 최근 본 모임 섹션에 
   );
   await expect(section.getByRole('link', { name: '전체 보기' })).toHaveAttribute('href', '/badminton/favorites');
 });
+
+test('홈: 최근 본 모임 조회가 늦으면 그동안 불러오는 중 자리를 보여준다', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem('guest_favorite_sessions', JSON.stringify(['fake-session-id']));
+  });
+  // 조회 응답을 테스트가 풀어줄 때까지 붙잡아 둔다
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/rest/v1/badminton_sessions*', async (route) => {
+    await held;
+    await route.fulfill({
+      json: [
+        {
+          id: 'fake-session-id',
+          name: '테스트 모임',
+          venue_name: '테스트 체육관',
+          session_date: new Date().toISOString(),
+          status: 'open',
+        },
+      ],
+    });
+  });
+  await page.goto('/');
+
+  const loading = page.getByRole('status').filter({ hasText: '최근 본 모임' });
+  const section = page.getByRole('region', { name: '최근 본 모임' });
+  // 응답 전: 빈칸이 아니라 자리 표시가 보이고, 실제 목록은 아직 없다
+  await expect(loading).toBeVisible();
+  await expect(section).toHaveCount(0);
+
+  release();
+  await expect(section).toBeVisible();
+  await expect(loading).toHaveCount(0);
+});
