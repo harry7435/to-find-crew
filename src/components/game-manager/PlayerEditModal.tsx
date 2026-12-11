@@ -27,6 +27,8 @@ interface PlayerEditModalProps {
   onUpdate: (id: string, updates: Partial<Omit<Player, 'id'>>) => void;
   // 실시간 보드에서만 켠다. 로그인 참가자에게는 표시하지 않는다.
   showOneTime?: boolean;
+  // 주면 하단에 삭제 버튼을 보인다. 확인 창은 호출부가 책임진다.
+  onDelete?: (id: string) => void;
 }
 
 export default function PlayerEditModal({
@@ -35,6 +37,7 @@ export default function PlayerEditModal({
   onClose,
   onUpdate,
   showOneTime = false,
+  onDelete,
 }: PlayerEditModalProps) {
   const {
     register,
@@ -182,6 +185,19 @@ export default function PlayerEditModal({
               수정
             </Button>
           </div>
+          {onDelete && (
+            <Button
+              type="button"
+              variant="destructive"
+              className="w-full"
+              onClick={() => {
+                onDelete(player.id);
+                onClose();
+              }}
+            >
+              삭제
+            </Button>
+          )}
         </form>
       </DialogContent>
     </Dialog>

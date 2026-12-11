@@ -10,7 +10,13 @@ import { toast } from 'sonner';
 import { useBoardRealtime } from '@/hooks/useBoardRealtime';
 import { useReadyFlags } from '@/hooks/useReadyFlags';
 import { Player } from '@/hooks/useGameManager';
-import PlayerList, { PlayerPoolActions, AttendanceFilter } from '@/components/game-manager/PlayerList';
+import PlayerList, {
+  PlayerPoolActions,
+  AttendanceFilter,
+  BulkAction,
+  canApplyBulkAction,
+  bulkActionSummary,
+} from '@/components/game-manager/PlayerList';
 import PlayerAddModal from '@/components/game-manager/PlayerAddModal';
 import PlayerEditModal from '@/components/game-manager/PlayerEditModal';
 import RosterManageModal from '@/components/badminton/RosterManageModal';
@@ -63,7 +69,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     moveCourtGame,
     isLoading,
   } = useBoardRealtime(sessionId);
-  const { readyIds, toggleReady, removeReady, pruneReady } = useReadyFlags(`board-ready-${sessionId}`);
+  const { readyIds, setReadyMany, removeReady, pruneReady } = useReadyFlags(`board-ready-${sessionId}`);
 
   const [editingPlayer, setEditingPlayer] = useState<Player | null>(null);
   const [isAddPlayerModalOpen, setIsAddPlayerModalOpen] = useState(false);
@@ -316,47 +322,48 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     [updatePlayer],
   );
 
-  const handleToggleStatus = useCallback(
-    async (id: string) => {
-      const player = players.find((p) => p.id === id);
-      if (!player) return;
-      if (player.status === 'active') {
-        dropPickedPlayers([id]);
-        if (await updatePlayer(id, { status: 'resting', pinned: false, waitingSince: null })) {
-          toast.success(`${player.name} 선수가 휴식 상태로 변경되었습니다`);
-        }
-      } else if (await updatePlayer(id, { status: 'active', waitingSince: new Date().toISOString() })) {
-        toast.success(`${player.name} 선수가 활성 상태로 변경되었습니다`);
-      }
-    },
-    [players, updatePlayer, dropPickedPlayers],
-  );
-
-  const handleTogglePinned = useCallback(
-    (id: string) => {
-      const player = players.find((p) => p.id === id);
-      if (!player) return;
-      if (player.status === 'resting') {
-        toast.error('휴식중인 선수는 필수 포함할 수 없습니다');
+  const handleBulkAction = useCallback(
+    async (action: BulkAction, ids: string[]) => {
+      // 선택 후 상태가 바뀌었을 수 있으니 현재 값으로 다시 거른다
+      const targets = players.filter((p) => ids.includes(p.id) && canApplyBulkAction(action, p, readyIds.has(p.id)));
+      if (targets.length === 0) {
+        toast.error('변경할 수 있는 선수가 없습니다');
         return;
       }
-      updatePlayer(id, { pinned: !player.pinned });
-    },
-    [players, updatePlayer],
-  );
-
-  const handleToggleAttending = useCallback(
-    (id: string) => {
-      const player = players.find((p) => p.id === id);
-      if (!player) return;
-      if (player.status === 'playing' || player.status === 'queued') {
-        toast.error('게임중이거나 대기열에 있는 선수는 변경할 수 없습니다');
-        return;
+      const targetIds = targets.map((p) => p.id);
+      const nowIso = new Date().toISOString();
+      let results: boolean[];
+      switch (action) {
+        case 'pin':
+        case 'unpin':
+          results = await Promise.all(targetIds.map((id) => updatePlayer(id, { pinned: action === 'pin' })));
+          break;
+        case 'rest':
+          dropPickedPlayers(targetIds);
+          results = await Promise.all(
+            targetIds.map((id) => updatePlayer(id, { status: 'resting', pinned: false, waitingSince: null })),
+          );
+          break;
+        case 'resume':
+          results = await Promise.all(
+            targetIds.map((id) => updatePlayer(id, { status: 'active', waitingSince: nowIso })),
+          );
+          break;
+        case 'ready':
+        case 'unready':
+          setReadyMany(targetIds, action === 'ready');
+          results = targetIds.map(() => true);
+          break;
+        case 'attend':
+        case 'unattend':
+          if (action === 'unattend') dropPickedPlayers(targetIds);
+          results = await Promise.all(targetIds.map((id) => setAttending(id, action === 'attend')));
+          break;
       }
-      setAttending(id, !player.attending);
-      dropPickedPlayers([id]);
+      const okCount = results.filter(Boolean).length;
+      if (okCount > 0) toast.success(bulkActionSummary(action, okCount));
     },
-    [players, setAttending, dropPickedPlayers],
+    [players, readyIds, updatePlayer, setAttending, setReadyMany, dropPickedPlayers],
   );
 
   const handleBulkAttending = useCallback(
@@ -556,11 +563,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
               />
               <PlayerList
                 players={players}
-                onRemovePlayer={handleRemovePlayer}
                 onEditPlayer={handleEditPlayer}
-                onToggleStatus={handleToggleStatus}
-                onTogglePinned={handleTogglePinned}
-                onToggleAttending={handleToggleAttending}
                 onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
                 onAddPlayerClick={() => setIsAddPlayerModalOpen(true)}
                 filter={attendanceFilter}
@@ -568,7 +571,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 gameCountsMap={playerGameCounts}
                 readyIds={readyIds}
                 queuedPlayerIds={queuedPlayerIds}
-                onToggleReady={toggleReady}
+                onBulkAction={handleBulkAction}
                 boundedOnDesktop
               />
             </TabsContent>

@@ -52,15 +52,15 @@ export function useReadyFlags(storageKey: string) {
     [storageKey],
   );
 
-  const toggleReady = useCallback(
-    (id: string) => {
+  const setReadyMany = useCallback(
+    (ids: string[], ready: boolean) => {
       setReadyIds((prev) => {
         const next = new Set(prev);
-        if (next.has(id)) {
-          next.delete(id);
-        } else {
-          next.add(id);
+        for (const id of ids) {
+          if (ready) next.add(id);
+          else next.delete(id);
         }
+        if (next.size === prev.size && [...next].every((id) => prev.has(id))) return prev;
         writeIds(storageKey, next);
         return next;
       });
@@ -91,5 +91,5 @@ export function useReadyFlags(storageKey: string) {
     }
   }, [storageKey]);
 
-  return { readyIds, toggleReady, removeReady, clearReady, pruneReady };
+  return { readyIds, setReadyMany, removeReady, clearReady, pruneReady };
 }

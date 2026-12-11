@@ -1,43 +1,84 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { Player } from '@/hooks/useGameManager';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
-  X,
   Trophy,
-  Edit,
+  Pencil,
   Coffee,
   Play,
   Star,
   Swords,
   Clock,
   ListChecks,
-  MoreVertical,
   CheckCircle2,
   UserPlus,
   Users,
+  UserMinus,
+  Check,
 } from 'lucide-react';
 import { formatElapsed } from '@/utils/formatElapsed';
 import { useTicker } from '@/hooks/useTicker';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 
 export type AttendanceFilter = 'all' | 'attending' | 'absent';
 type SortOption = 'name' | 'wait' | 'game';
 
+export type BulkAction = 'pin' | 'unpin' | 'rest' | 'resume' | 'ready' | 'unready' | 'attend' | 'unattend';
+
+/** 한 명이 이 일괄 동작의 대상이 될 수 있는지. 버튼 노출(전원 충족)과 핸들러의 재검증이 같은 규칙을 쓴다. */
+export function canApplyBulkAction(action: BulkAction, player: Player, isReady: boolean): boolean {
+  const attending = player.attending === true;
+  switch (action) {
+    case 'pin':
+      return attending && player.status === 'active' && !player.pinned;
+    case 'unpin':
+      return player.pinned === true;
+    case 'rest':
+      return attending && player.status === 'active';
+    case 'resume':
+      return attending && player.status === 'resting';
+    case 'ready':
+      return attending && !isReady;
+    case 'unready':
+      return attending && isReady;
+    case 'attend':
+      return !attending;
+    case 'unattend':
+      return attending && player.status !== 'playing' && player.status !== 'queued';
+  }
+}
+
+/** 일괄 변경 결과 토스트 문구. 선수마다 토스트를 띄우지 않고 한 번만 보여준다. */
+export function bulkActionSummary(action: BulkAction, count: number): string {
+  const phrase: Record<BulkAction, string> = {
+    pin: '필수 포함으로 바꿨습니다',
+    unpin: '필수 포함을 해제했습니다',
+    rest: '휴식으로 바꿨습니다',
+    resume: '게임에 복귀시켰습니다',
+    ready: '준비완료로 바꿨습니다',
+    unready: '준비완료를 해제했습니다',
+    attend: '참석 처리했습니다',
+    unattend: '참석을 해제했습니다',
+  };
+  return `${count}명을 ${phrase[action]}`;
+}
+
+const BULK_ACTIONS: { action: BulkAction; label: string; icon: typeof Star }[] = [
+  { action: 'pin', label: '필수 포함', icon: Star },
+  { action: 'unpin', label: '필수 포함 해제', icon: Star },
+  { action: 'rest', label: '휴식', icon: Coffee },
+  { action: 'resume', label: '게임 복귀', icon: Play },
+  { action: 'ready', label: '준비완료', icon: CheckCircle2 },
+  { action: 'unready', label: '준비완료 해제', icon: CheckCircle2 },
+  { action: 'attend', label: '참석 처리', icon: UserPlus },
+  { action: 'unattend', label: '참석 해제', icon: UserMinus },
+];
+
 interface PlayerListProps {
   players: Player[];
-  onRemovePlayer: (id: string) => void;
   onEditPlayer: (player: Player) => void;
-  onToggleStatus: (id: string) => void;
-  onTogglePinned: (id: string) => void;
-  onToggleAttending: (id: string) => void;
   onOpenAttendancePicker: () => void;
   /** 등록된 선수가 0명일 때 빈 상태에서 등록 진입점을 연다. 보드와 체험판 모두 등록 모달. */
   onAddPlayerClick: () => void;
@@ -47,7 +88,8 @@ interface PlayerListProps {
   readyIds: Set<string>;
   /** 대기열 게임에 들어 있는 선수 id. 게임중 선수에게 '다음 대기' 배지를 단다. */
   queuedPlayerIds?: Set<string>;
-  onToggleReady: (id: string) => void;
+  /** 선택한 선수 전원에게 같은 상태 변경을 적용한다. 전원이 자격을 갖춘 동작만 버튼으로 나온다. */
+  onBulkAction: (action: BulkAction, ids: string[]) => void | Promise<unknown>;
   /** 화면 높이에 고정된 보드(OrganizerBoard) 안에 있는지. true면 데스크톱에서 고정이 풀린 낮은 화면일 때
    *  목록이 끝없이 길어지지 않도록 높이를 제한한다. 고정된 상태(board-fit)에선 칸 높이를 그대로 채운다.
    *  CustomTeamPicker의 boundedOnDesktop과 같은 약속이다. */
@@ -134,11 +176,7 @@ export function PlayerPoolActions({
 
 export default function PlayerList({
   players,
-  onRemovePlayer,
   onEditPlayer,
-  onToggleStatus,
-  onTogglePinned,
-  onToggleAttending,
   onOpenAttendancePicker,
   onAddPlayerClick,
   filter,
@@ -146,11 +184,12 @@ export default function PlayerList({
   gameCountsMap,
   readyIds,
   queuedPlayerIds,
-  onToggleReady,
+  onBulkAction,
   boundedOnDesktop = false,
 }: PlayerListProps) {
   const now = useTicker();
   const [sort, setSort] = useState<SortOption>('name');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const attendingCount = players.filter((p) => p.attending).length;
   const absentCount = players.length - attendingCount;
@@ -179,6 +218,100 @@ export default function PlayerList({
     }
     return a.name.localeCompare(b.name, 'ko');
   });
+
+  // 필터가 바뀌면 선택을 비우고, 보이는 목록에서 빠진 선수(예: 참석 필터에서 참석 해제)는 선택에서 뺀다.
+  const visibleIdsKey = sortedPlayers.map((p) => p.id).join(',');
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [filter]);
+  useEffect(() => {
+    const visible = new Set(visibleIdsKey ? visibleIdsKey.split(',') : []);
+    setSelectedIds((prev) => {
+      const next = new Set([...prev].filter((id) => visible.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [visibleIdsKey]);
+
+  const selectedPlayers = sortedPlayers.filter((p) => selectedIds.has(p.id));
+  const selectedCount = selectedPlayers.length;
+  const availableActions = useMemo(
+    () =>
+      selectedPlayers.length === 0
+        ? []
+        : BULK_ACTIONS.filter(({ action }) =>
+            selectedPlayers.every((p) => canApplyBulkAction(action, p, readyIds.has(p.id))),
+          ),
+    [selectedPlayers, readyIds],
+  );
+
+  const toggleSelected = (id: string) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const handleCardKeyDown = (e: KeyboardEvent<HTMLDivElement>, id: string) => {
+    // 카드 안 수정 버튼에서 올라온 키 입력은 무시한다
+    if (e.target !== e.currentTarget) return;
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      toggleSelected(id);
+    }
+  };
+
+  const actionBar =
+    selectedCount > 0 ? (
+      <div
+        className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-t border-gray-200 bg-white px-3 py-2 text-xs shadow-[0_-2px_8px_rgba(0,0,0,0.06)] max-md:fixed max-md:inset-x-0 max-md:bottom-[calc(4rem+env(safe-area-inset-bottom))] max-md:z-40 md:fixed md:bottom-6 md:left-1/2 md:z-40 md:max-w-[calc(100vw-3rem)] md:-translate-x-1/2 md:rounded-xl md:border md:px-4 md:shadow-lg"
+        role="region"
+        aria-label="선택한 선수 일괄 변경"
+      >
+        <span className="font-semibold text-gray-900">{selectedCount}명 선택</span>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-7 px-2 text-xs"
+          onClick={() => setSelectedIds(new Set(sortedPlayers.map((p) => p.id)))}
+        >
+          전체 선택
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-7 px-2 text-xs"
+          onClick={() => setSelectedIds(new Set())}
+        >
+          선택 해제
+        </Button>
+        <span className="hidden h-4 w-px bg-gray-200 sm:block" aria-hidden />
+        {availableActions.length === 0 ? (
+          <span className="text-gray-500">함께 바꿀 수 있는 상태가 없어요</span>
+        ) : (
+          availableActions.map(({ action, label, icon: Icon }) => (
+            <Button
+              key={action}
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2 text-xs"
+              onClick={() =>
+                onBulkAction(
+                  action,
+                  selectedPlayers.map((p) => p.id),
+                )
+              }
+            >
+              <Icon className="h-3.5 w-3.5 mr-1" />
+              {label}
+            </Button>
+          ))
+        )}
+      </div>
+    ) : null;
 
   return (
     <div className="flex flex-col gap-3 md:h-full md:min-h-0">
@@ -262,8 +395,8 @@ export default function PlayerList({
         // 기본값이 stretch라, 행이 적으면 카드가 남는 세로 공간만큼 늘어져 버린다
         <div
           className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 content-start gap-2 md:flex-1 md:min-h-0 md:overflow-y-auto scroll-fade ${
-            boundedOnDesktop ? 'md:max-h-[65vh] board-fit:max-h-none' : ''
-          }`}
+            selectedCount > 0 ? 'max-md:pb-28 md:pb-20' : ''
+          } ${boundedOnDesktop ? 'md:max-h-[65vh] board-fit:max-h-none' : ''}`}
         >
           {sortedPlayers.map((player) => {
             const gameCount = gameCountsMap?.get(player.id) || 0;
@@ -275,10 +408,17 @@ export default function PlayerList({
             const isReady = readyIds.has(player.id);
             const waitingLabel =
               player.status === 'active' || player.status === 'queued' ? formatElapsed(player.waitingSince, now) : null;
+            const isSelected = selectedIds.has(player.id);
             return (
               <div
                 key={player.id}
-                className={`relative flex flex-col gap-1 p-2 pr-9 border rounded-lg hover:shadow-md transition-shadow ${
+                role="checkbox"
+                aria-checked={isSelected}
+                aria-label={player.name}
+                tabIndex={0}
+                onClick={() => toggleSelected(player.id)}
+                onKeyDown={(e) => handleCardKeyDown(e, player.id)}
+                className={`relative flex cursor-pointer flex-col gap-1 p-2 pr-9 border rounded-lg hover:shadow-md transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400 ${
                   isPlaying
                     ? 'bg-green-50 border-green-300'
                     : isQueued
@@ -290,65 +430,35 @@ export default function PlayerList({
                           : isPinned
                             ? 'bg-yellow-50 border-yellow-300'
                             : ''
-                }`}
+                } ${isSelected ? 'border-blue-500 ring-2 ring-inset ring-blue-500' : ''}`}
               >
                 <div className="absolute top-1 right-1">
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="sm" className="h-7 w-7 p-0" title="더보기">
-                        <MoreVertical className="h-4 w-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        onClick={() => onTogglePinned(player.id)}
-                        disabled={isResting || isPlaying || isQueued || !isAttending}
-                      >
-                        <Star className={`h-4 w-4 ${isPinned ? 'fill-yellow-400 text-yellow-400' : ''}`} />
-                        {isPinned ? '필수 포함 해제' : '필수 포함 설정'}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={() => onToggleStatus(player.id)}
-                        disabled={isPlaying || isQueued || !isAttending}
-                      >
-                        {isResting ? <Play className="h-4 w-4" /> : <Coffee className="h-4 w-4" />}
-                        {isResting ? '게임 복귀' : '휴식 설정'}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => onToggleReady(player.id)} disabled={!isAttending}>
-                        <CheckCircle2 className={`h-4 w-4 ${isReady ? 'fill-emerald-400 text-emerald-600' : ''}`} />
-                        {isReady ? '준비완료 해제' : '준비완료 설정'}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => onEditPlayer(player)} disabled={isPlaying || isQueued}>
-                        <Edit className="h-4 w-4" />
-                        수정
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onClick={() => onRemovePlayer(player.id)}
-                        disabled={isPlaying || isQueued}
-                      >
-                        <X className="h-4 w-4" />
-                        삭제
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 w-7 p-0"
+                    title="수정"
+                    aria-label="수정"
+                    disabled={isPlaying || isQueued}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onEditPlayer(player);
+                    }}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </Button>
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  {/* 작은 체크박스는 의미가 hover 툴팁에만 있어 터치에서 안 보였다 — 글자가 보이는 토글로 바꾼다. */}
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={isAttending}
-                    onClick={() => onToggleAttending(player.id)}
-                    className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium transition-colors ${
-                      isAttending
-                        ? 'border-blue-600 bg-blue-600 text-white'
-                        : 'border-gray-300 bg-white text-gray-500 hover:border-blue-400 hover:text-blue-600'
+                  <span
+                    aria-hidden
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border ${
+                      isSelected ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white'
                     }`}
                   >
-                    {isAttending ? '✓ 참석' : '참석'}
-                  </button>
+                    {isSelected && <Check className="h-3.5 w-3.5" />}
+                  </span>
                   <span
                     className={`text-base md:text-lg font-semibold ${
                       !isAttending || isResting ? 'text-gray-500' : getGenderColor(player.gender)
@@ -365,6 +475,11 @@ export default function PlayerList({
                   {player.isOneTime && (
                     <Badge variant="outline" className="bg-slate-100 text-slate-600 border-slate-300">
                       게스트
+                    </Badge>
+                  )}
+                  {filter === 'all' && !isAttending && (
+                    <Badge variant="outline" className="bg-gray-100 text-gray-500 border-gray-300">
+                      미참석
                     </Badge>
                   )}
                   {isPlaying && (
@@ -419,6 +534,7 @@ export default function PlayerList({
           })}
         </div>
       )}
+      {actionBar}
     </div>
   );
 }

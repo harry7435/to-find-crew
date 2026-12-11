@@ -1,6 +1,11 @@
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
 import { registerPlayers, addCourt, noHorizontalScroll, gotoTab } from './helpers';
 
+/** 인원 풀 카드. 데스크톱엔 팀 뽑기 영역에도 같은 이름 요소가 있어 풀 안으로 한정한다. */
+const pool = (page: Page) => page.locator('[data-slot="card"]').filter({ hasText: '인원 풀' });
+/** 선택한 선수 일괄 변경 바. */
+const bulkBar = (page: Page) => page.getByRole('region', { name: '선택한 선수 일괄 변경' });
+
 test.beforeEach(async ({ page }, testInfo) => {
   await page.goto('/game-manager');
   if (testInfo.project.name === 'mobile') {
@@ -42,18 +47,19 @@ test('확정 → 대기열 강조, ▶ 코트 → 코트 강조', async ({ page 
   await expect(page.getByText('게임 시작', { exact: true })).toBeVisible();
 });
 
-test('참석 칩 토글', async ({ page }) => {
+test('카드를 골라 [참석 해제]하면 참석 필터 목록에서 빠진다', async ({ page }) => {
   await registerPlayers(page, ['가']);
-  const chip = page.getByRole('switch', { name: /참석/ });
-  // 데스크톱엔 팀 뽑기 영역에도 같은 이름 버튼이 있어 인원 풀 카드 안으로 한정한다
-  const pool = page.locator('[data-slot="card"]').filter({ hasText: '인원 풀' });
-  const pickers = pool.getByRole('button', { name: '참석자 선택' }).filter({ visible: true });
-  await expect(chip).toHaveAttribute('aria-checked', 'true');
+  const card = pool(page).getByRole('checkbox', { name: '가' });
+  const pickers = pool(page).getByRole('button', { name: '참석자 선택' }).filter({ visible: true });
+  await expect(card).toHaveAttribute('aria-checked', 'false');
+  await expect(bulkBar(page)).toBeHidden();
   // 참석자가 있으면 액션 줄 버튼 하나뿐
   await expect(pickers).toHaveCount(1);
-  await chip.click();
+  await card.click();
+  await bulkBar(page).getByRole('button', { name: '참석 해제', exact: true }).click();
   // '참석' 필터가 기본이라 미참석이 되면 목록에서 빠지고 가운데 [참석자 선택]만 남는다
-  await expect(chip).toBeHidden();
+  await expect(card).toBeHidden();
+  await expect(bulkBar(page)).toBeHidden();
   await expect(pickers).toHaveCount(1);
 });
 
@@ -62,18 +68,18 @@ test('참석 0명(참석 필터)이면 [참석자 선택]은 가운데 버튼 �
 }) => {
   await registerPlayers(page, ['가']);
   // 데스크톱엔 팀 뽑기 영역에도 같은 이름 버튼이 있어 인원 풀 카드 안으로 한정한다
-  const pool = page.locator('[data-slot="card"]').filter({ hasText: '인원 풀' });
-  const pickers = pool.getByRole('button', { name: '참석자 선택' }).filter({ visible: true });
-  const addButton = pool.getByRole('button', { name: '선수 등록' }).filter({ visible: true });
-  const chip = page.getByRole('switch', { name: /참석/ });
+  const pickers = pool(page).getByRole('button', { name: '참석자 선택' }).filter({ visible: true });
+  const addButton = pool(page).getByRole('button', { name: '선수 등록' }).filter({ visible: true });
+  const card = pool(page).getByRole('checkbox', { name: '가' });
   await expect(page.getByRole('button', { name: '참석 1' })).toBeVisible();
   await expect(pickers).toHaveCount(1);
   // 전제: 참석 상태일 때 버튼은 선수 등록과 같은 줄(액션 줄)
   const rowPick = await pickers.boundingBox();
   const rowAdd = await addButton.boundingBox();
   expect(Math.abs(rowPick!.y - rowAdd!.y)).toBeLessThan(4);
-  await chip.click();
-  await expect(chip).toBeHidden();
+  await card.click();
+  await bulkBar(page).getByRole('button', { name: '참석 해제', exact: true }).click();
+  await expect(card).toBeHidden();
   await expect(pickers).toHaveCount(1);
   // 남은 하나는 목록 영역(가운데 빈 상태)에 있어 액션 줄 아래에 있다
   const centerPick = await pickers.boundingBox();
@@ -81,10 +87,13 @@ test('참석 0명(참석 필터)이면 [참석자 선택]은 가운데 버튼 �
   expect(centerPick!.y).toBeGreaterThan(addBox!.y + addBox!.height);
   // 미참석 선수를 참석 처리하면 액션 줄 버튼이 돌아온다
   await page.getByRole('button', { name: '미참석 1', exact: true }).click();
-  await expect(chip).toHaveAttribute('aria-checked', 'false');
-  await chip.click();
+  await expect(card).toHaveAttribute('aria-checked', 'false');
+  await card.click();
+  await bulkBar(page).getByRole('button', { name: '참석 처리', exact: true }).click();
+  // 미참석 필터에서 참석이 되면 목록에서 빠진다
+  await expect(card).toBeHidden();
   await page.getByRole('button', { name: '참석 1', exact: true }).click();
-  await expect(chip).toHaveAttribute('aria-checked', 'true');
+  await expect(card).toBeVisible();
   await expect(pickers).toHaveCount(1);
   const backPick = await pickers.boundingBox();
   const backAdd = await addButton.boundingBox();
@@ -204,7 +213,7 @@ test('데스크톱: 하단 탭 바 없음, 섹션 모두 보임', async ({ page 
   await expect(addButtons).toHaveCount(1);
   const header = page.getByText(/^인원 풀 \(참석/);
   // 모달이 열리면 배경이 aria-hidden이라 role 쿼리가 못 찾는다 → CSS 셀렉터 사용
-  const chip = page.locator('[role="switch"]');
+  const chip = pool(page).getByRole('checkbox', { name: '가' });
   await expect(chip).toBeVisible();
   await header.click();
   await expect(chip).toBeHidden();
@@ -459,4 +468,117 @@ test('참석자 선택 모달 상단 칩: 고른 사람이 모이고, 칩 ✕로
   // 목록에서 다시 고르면 칩 줄 맨 끝에 붙는다(고른 순서)
   await annRow.click();
   await expect(chips.getByRole('button', { name: /선택 해제/ }).last()).toHaveAccessibleName('Ann 선택 해제');
+});
+
+test.describe('인원 풀 카드 다중 선택', () => {
+  test('화면이 짧아 페이지가 스크롤돼도 선택 바는 스크롤 없이 화면 안에 보인다', async ({ page }) => {
+    await registerPlayers(page, ['가', '나', '다', '라', '마', '바']);
+    await page.setViewportSize({ width: page.viewportSize()!.width, height: 480 });
+    // 전제: 페이지가 화면보다 길다(바가 문서 흐름에 있으면 화면 밖으로 밀려날 수 있는 상황)
+    expect(await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight)).toBe(true);
+
+    await pool(page).getByRole('checkbox', { name: '가' }).click();
+    const box = await bulkBar(page).boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(480);
+  });
+
+  test('카드를 누르면 선택만 되고 참석 상태는 그대로다', async ({ page }) => {
+    await registerPlayers(page, ['가', '나']);
+    const card = pool(page).getByRole('checkbox', { name: '가' });
+    await expect(page.getByRole('button', { name: '참석 2', exact: true })).toBeVisible();
+    await expect(card).toHaveAttribute('aria-checked', 'false');
+    await expect(bulkBar(page)).toBeHidden();
+
+    await card.click();
+    await expect(card).toHaveAttribute('aria-checked', 'true');
+    await expect(bulkBar(page).getByText('1명 선택')).toBeVisible();
+    await expect(page.getByRole('button', { name: '참석 2', exact: true })).toBeVisible();
+
+    await bulkBar(page).getByRole('button', { name: '전체 선택' }).click();
+    await expect(bulkBar(page).getByText('2명 선택')).toBeVisible();
+
+    await bulkBar(page).getByRole('button', { name: '선택 해제' }).click();
+    await expect(card).toHaveAttribute('aria-checked', 'false');
+    await expect(bulkBar(page)).toBeHidden();
+  });
+
+  test('섞인 선택(휴식+대기)은 휴식·게임 복귀 버튼을 모두 숨기고, 같은 상태면 맞는 버튼만 보인다', async ({ page }) => {
+    await registerPlayers(page, ['가', '나']);
+    const bar = bulkBar(page);
+    const rest = bar.getByRole('button', { name: '휴식', exact: true });
+    const resume = bar.getByRole('button', { name: '게임 복귀', exact: true });
+    const a = pool(page).getByRole('checkbox', { name: '가' });
+    const b = pool(page).getByRole('checkbox', { name: '나' });
+
+    // 가를 휴식으로 만든 뒤(선택은 유지된다)
+    await a.click();
+    await expect(rest).toBeVisible();
+    await rest.click();
+    await expect(a).toContainText('휴식중');
+    await expect(a).toHaveAttribute('aria-checked', 'true');
+    // 전제: 휴식 선수만 고르면 게임 복귀만 보인다
+    await expect(resume).toBeVisible();
+    await expect(rest).toBeHidden();
+
+    // 대기 선수를 더하면 섞이므로 둘 다 사라지고 안내가 뜬다
+    await b.click();
+    await expect(bar.getByText('2명 선택')).toBeVisible();
+    await expect(rest).toBeHidden();
+    await expect(resume).toBeHidden();
+
+    // 휴식 선수를 빼면 대기 선수만 남아 휴식이 다시 보인다
+    await a.click();
+    await expect(rest).toBeVisible();
+    await expect(resume).toBeHidden();
+
+    // 참석자 + 미참석자를 같이 고르면 공통으로 바꿀 수 있는 상태가 없어 안내만 뜬다
+    const hint = bar.getByText('함께 바꿀 수 있는 상태가 없어요');
+    await expect(hint).toBeHidden();
+    await bar.getByRole('button', { name: '참석 해제', exact: true }).click(); // 나가 미참석이 된다
+    await page.getByRole('button', { name: /^전체/ }).click();
+    await expect(page.getByRole('button', { name: '참석 1', exact: true })).toBeVisible();
+    await a.click();
+    await b.click();
+    await expect(bar.getByText('2명 선택')).toBeVisible();
+    await expect(hint).toBeVisible();
+  });
+
+  test('2명을 한꺼번에 휴식으로 바꾼다', async ({ page }) => {
+    await registerPlayers(page, ['가', '나', '다']);
+    const resting = pool(page).getByText('휴식중', { exact: true });
+    await expect(resting).toHaveCount(0);
+    await pool(page).getByRole('checkbox', { name: '가' }).click();
+    await pool(page).getByRole('checkbox', { name: '나' }).click();
+    await bulkBar(page).getByRole('button', { name: '휴식', exact: true }).click();
+    await expect(page.getByText('2명을 휴식으로 바꿨습니다')).toBeVisible();
+    await expect(resting).toHaveCount(2);
+    await expect(pool(page).getByRole('checkbox', { name: '가' })).toContainText('휴식중');
+    await expect(pool(page).getByRole('checkbox', { name: '나' })).toContainText('휴식중');
+    await expect(pool(page).getByRole('checkbox', { name: '다' })).not.toContainText('휴식중');
+  });
+
+  test('수정 모달의 삭제로 선수를 지운다 (카드에는 삭제 버튼이 없다)', async ({ page }) => {
+    await registerPlayers(page, ['가', '나']);
+    const card = pool(page).getByRole('checkbox', { name: '가' });
+    await expect(card).toBeVisible();
+    await expect(pool(page).getByRole('button', { name: '삭제' })).toHaveCount(0);
+
+    // 수정 버튼은 선택을 토글하지 않는다
+    await card.getByRole('button', { name: '수정' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    // 모달이 열리면 배경이 aria-hidden이라 role 쿼리가 못 찾는다 → CSS 셀렉터 사용
+    await expect(page.locator('[role="checkbox"][aria-label="가"]')).toHaveAttribute('aria-checked', 'false');
+    await dialog.getByRole('button', { name: '삭제', exact: true }).click();
+    await page
+      .getByRole('alertdialog')
+      .or(page.getByRole('dialog'))
+      .getByRole('button', { name: '삭제', exact: true })
+      .click();
+    await expect(page.getByText('선수가 삭제되었습니다')).toBeVisible();
+    await expect(card).toBeHidden();
+    await expect(pool(page).getByRole('checkbox', { name: '나' })).toBeVisible();
+  });
 });
