@@ -1,10 +1,25 @@
 # To Find Crew 🏸
 
+<img src="docs/images/market-cover.jpg" alt="To Find Crew 소개 이미지" width="800">
+
 배드민턴 동호회 현장 게임 운영 도구입니다. 코트 배정, 대기열, 팀 구성을 실시간 보드 하나로 관리합니다.
 
 🔗 https://to-find-crew.vercel.app
 
 ## 📸 화면
+
+**기능 소개**
+
+<table>
+<tr>
+<td><img src="docs/images/market-preview-1-court.jpg" alt="코트 현황" width="400"></td>
+<td><img src="docs/images/market-preview-2-pick.jpg" alt="팀 뽑기" width="400"></td>
+</tr>
+<tr>
+<td><img src="docs/images/market-preview-3-queue.jpg" alt="대기열" width="400"></td>
+<td><img src="docs/images/market-preview-4-pool.jpg" alt="인원 관리" width="400"></td>
+</tr>
+</table>
 
 **홈**
 
