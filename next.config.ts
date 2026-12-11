@@ -16,12 +16,18 @@ const NEST_API_URL = process.env.NEST_API_URL?.replace(/\/+$/, '');
 const nextConfig: NextConfig = {
   async rewrites() {
     if (!NEST_API_URL) return [];
-    return [
-      {
-        source: '/api/badminton/sessions/my-sessions',
-        destination: `${NEST_API_URL}/api/badminton/sessions/my-sessions`,
-      },
-    ];
+    // 배열로 반환하면 afterFiles라서 같은 경로의 기존 route.ts가 먼저 응답하고 rewrite는 적용되지 않는다.
+    // 기존 라우트 파일을 남겨둔 채로 Nest가 가로채야 하므로 beforeFiles에 둔다.
+    return {
+      beforeFiles: [
+        {
+          source: '/api/badminton/sessions/my-sessions',
+          destination: `${NEST_API_URL}/api/badminton/sessions/my-sessions`,
+        },
+      ],
+      afterFiles: [],
+      fallback: [],
+    };
   },
 };
 
