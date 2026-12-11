@@ -1,7 +1,8 @@
 import { CanActivate, ExecutionContext, HttpException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { combineChunks, parseCookieHeader, stringFromBase64URL } from '@supabase/ssr';
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { createClient, isAuthError, SupabaseClient } from '@supabase/supabase-js';
+import { reportError } from '../monitoring';
 import type { AuthedRequest } from './current-user.decorator';
 
 const AUTH_COOKIE = /^(sb-.+-auth-token)(?:\.\d+)?$/;
@@ -10,6 +11,16 @@ const BASE64_PREFIX = 'base64-';
 function unauthorized(): HttpException {
   // 기존 Next 라우트와 같은 본문 모양을 유지한다.
   return new HttpException({ error: 'Authentication required' }, 401);
+}
+
+/** 토큰 자체가 잘못된 경우(만료, 형식, 서명, Auth의 4xx)인지. 아니면 Auth 장애나 네트워크 실패로 본다. */
+function isTokenRejection(error: unknown): boolean {
+  if (isAuthError(error)) {
+    // AuthRetryableFetchError(네트워크·5xx)는 status가 0이거나 5xx다.
+    return typeof error.status === 'number' && error.status >= 400 && error.status < 500;
+  }
+  // auth-js의 validateExp는 AuthError가 아닌 plain Error를 던진다.
+  return error instanceof Error && /^(JWT has expired|Missing exp claim)$/.test(error.message);
 }
 
 /**
@@ -38,14 +49,19 @@ export class SupabaseAuthGuard implements CanActivate {
     const token = this.extractBearer(request) ?? (await this.extractCookieToken(request));
     if (!token) throw unauthorized();
 
-    // getClaims는 만료·서명 오류를 error로 돌려주지 않고 throw하는 경우가 있다(예: "JWT has expired").
-    // 잡지 않으면 500으로 나가므로 검증 실패는 전부 401로 바꾼다.
+    // getClaims는 토큰 문제를 error로 돌려주기도 하고 throw하기도 한다(만료는 plain Error "JWT has expired").
+    // 또 HS256 키이거나 JWKS에 없는 kid면 Supabase Auth를 네트워크로 부르므로, Auth 장애도 같은 경로로 올라온다.
+    // 토큰 문제만 401로 바꾸고, 장애는 Sentry에 남긴 뒤 503으로 돌려준다(전부 401이면 장애가 "로그아웃됨"으로 가려진다).
     let userId: string | undefined;
     try {
       const { data, error } = await this.supabase.auth.getClaims(token);
-      userId = error ? undefined : data?.claims?.sub;
-    } catch {
-      userId = undefined;
+      if (error) throw error;
+      userId = data?.claims?.sub;
+    } catch (cause) {
+      if (!isTokenRejection(cause)) {
+        reportError('[api] auth guard: Failed to verify token', cause, { route: request.url });
+        throw new HttpException({ error: 'Authentication unavailable' }, 503);
+      }
     }
     if (!userId) throw unauthorized();
 

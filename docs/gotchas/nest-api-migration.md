@@ -7,6 +7,10 @@ Next API routes를 하나씩 `api/`(NestJS + Prisma)로 옮기는 중이다. Sup
 
 - `next.config.ts`의 `rewrites()`는 `NEST_API_URL`이 있을 때만 Nest로 넘긴다. 이 env가 롤백 스위치다(비우면 기존
   Next 라우트가 응답한다). 그래서 롤백 기간 동안 기존 `route.ts`를 지우지 않는다.
+- `rewrites()`는 **빌드 시점**에 평가된다. Vercel에서 `NEST_API_URL`을 넣거나 지운 뒤에는 **재배포해야** 적용된다.
+  env만 바꾸고 기다리면 롤백이 안 된 상태로 남는다.
+- `vercel.json`의 `installCommand`(`--filter to-find-crew`)는 Vercel이 루트 Next 앱만 설치하게 한다. 지우면
+  `pnpm-workspace.yaml` 때문에 `api/`의 의존성(Prisma, Nest)까지 Vercel 빌드에 설치된다.
 - `rewrites()`가 **배열**을 반환하면 `afterFiles`로 처리되어, 같은 경로의 `route.ts`가 먼저 응답하고 rewrite는 조용히
   무시된다. 에러도 없다. 반드시 `{ beforeFiles: [...] }`에 넣는다.
 - 확인은 응답 헤더 `X-Served-By: nest`로 한다(Nest가 모든 응답에 붙인다). Network 탭의 URL은 rewrite여도 그대로라
@@ -29,6 +33,9 @@ Next API routes를 하나씩 `api/`(NestJS + Prisma)로 옮기는 중이다. Sup
 - `users`에서는 `email`/`phone`/`provider`를 select하지 않는다(`users-table-column-grants.md`).
 - 세션 행을 돌려주는 라우트는 `access_code`를 운영진(생성자/운영진)에게만 남긴다(`session-access-code.md`).
 - 500 응답 본문에 원본 에러 메시지를 넣지 않는다. Prisma 메시지에는 쿼리 정보가 섞일 수 있다.
+- 가드는 토큰 문제(만료, 형식, 서명)만 401로 바꾸고, Supabase Auth 장애는 Sentry에 남긴 뒤 503으로 돌려준다.
+  `getClaims`는 HS256 키나 JWKS에 없는 kid면 Auth를 네트워크로 부르기 때문에, 전부 401로 바꾸면 장애가 "로그아웃됨"으로 가려진다.
+- PostgREST와 달리 Prisma `findMany`에는 기본 1000행 상한이 없다. 목록이 커질 수 있는 라우트는 `take`로 직접 제한한다.
 
 ## 응답 모양
 

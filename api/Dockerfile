@@ -1,8 +1,10 @@
 # 빌드 컨텍스트는 레포 루트다(루트 pnpm-lock.yaml을 쓰기 때문):
 #   docker build -f api/Dockerfile -t to-find-crew-api .
-#   (arm64 EC2용을 x86 머신에서 빌드할 때) docker buildx build --platform linux/arm64 -f api/Dockerfile -t to-find-crew-api .
-# 실행: docker run -p 4000:4000 -e DATABASE_URL=... -e DIRECT_URL=... -e SUPABASE_URL=... -e SUPABASE_ANON_KEY=... to-find-crew-api
+#   (다른 아키텍처용으로 빌드할 때) docker buildx build --platform linux/amd64 -f api/Dockerfile -t to-find-crew-api .
+# 실행: docker run -p 4000:4000 -e DATABASE_URL=... -e SUPABASE_URL=... -e SUPABASE_ANON_KEY=... to-find-crew-api
+# DIRECT_URL은 prisma db pull 같은 CLI 전용이라 런타임에는 필요 없다. PORT는 플랫폼이 주입하면 그 값을 쓴다(Render 등).
 # 시크릿은 이미지에 넣지 않고 실행 시 env로만 받는다.
+# Render는 Docker HEALTHCHECK를 쓰지 않으므로 대시보드의 Health Check Path를 /health로 지정한다.
 FROM node:26-slim AS base
 # Prisma 엔진이 libssl(openssl 3)을 동적 링크하므로 slim 이미지에 openssl을 넣는다.
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
