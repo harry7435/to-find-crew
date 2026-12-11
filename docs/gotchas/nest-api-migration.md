@@ -1,7 +1,13 @@
-# Next API → Nest(`api/`) 점진 이관 규칙
+# Next API → Nest(`server/`) 점진 이관 규칙
 
-Next API routes를 하나씩 `api/`(NestJS + Prisma)로 옮기는 중이다. Supabase는 당분간 DB와 Auth로 그대로 쓴다.
+Next API routes를 하나씩 `server/`(NestJS + Prisma)로 옮기는 중이다. Supabase는 당분간 DB와 Auth로 그대로 쓴다.
 라우트 하나를 옮길 때마다 아래를 모두 지킨다. 1단계(`my-sessions`)에서 실제로 밟은 함정들이다.
+
+## 폴더 이름: 레포 루트에 `api/`를 만들지 않는다
+
+- Vercel은 레포 루트의 `api/` 폴더를 **Vercel Serverless Functions**로 보고, 그 안의 `.ts`를 Next 빌드와 따로
+  컴파일한다. Nest 서버를 `api/`에 두었을 때 Prisma Client가 생성되지 않은 상태로 타입 검사가 돌아 Preview 배포가
+  실패했다(PR #20). 그래서 Nest 서버는 `server/`에 둔다. 루트에 다른 백엔드 폴더를 만들 때도 `api`라는 이름은 피한다.
 
 ## 라우팅: rewrite는 `beforeFiles`에 둔다
 
@@ -10,7 +16,7 @@ Next API routes를 하나씩 `api/`(NestJS + Prisma)로 옮기는 중이다. Sup
 - `rewrites()`는 **빌드 시점**에 평가된다. Vercel에서 `NEST_API_URL`을 넣거나 지운 뒤에는 **재배포해야** 적용된다.
   env만 바꾸고 기다리면 롤백이 안 된 상태로 남는다.
 - `vercel.json`의 `installCommand`(`--filter to-find-crew`)는 Vercel이 루트 Next 앱만 설치하게 한다. 지우면
-  `pnpm-workspace.yaml` 때문에 `api/`의 의존성(Prisma, Nest)까지 Vercel 빌드에 설치된다.
+  `pnpm-workspace.yaml` 때문에 `server/`의 의존성(Prisma, Nest)까지 Vercel 빌드에 설치된다.
 - `rewrites()`가 **배열**을 반환하면 `afterFiles`로 처리되어, 같은 경로의 `route.ts`가 먼저 응답하고 rewrite는 조용히
   무시된다. 에러도 없다. 반드시 `{ beforeFiles: [...] }`에 넣는다.
 - 확인은 응답 헤더 `X-Served-By: nest`로 한다(Nest가 모든 응답에 붙인다). Network 탭의 URL은 rewrite여도 그대로라
@@ -41,13 +47,13 @@ Next API routes를 하나씩 `api/`(NestJS + Prisma)로 옮기는 중이다. Sup
 
 - 기존 라우트와 JSON 모양을 맞춘다. 차이 하나는 알고 간다: 날짜가 PostgREST의 `+00:00`(마이크로초) 대신
   `.000Z`로 직렬화된다. 같은 시각으로 파싱되지만 문자열 비교하는 코드가 있으면 깨진다.
-- Express 기본 ETag/`X-Powered-By`는 끄고 `Cache-Control: no-store`를 붙인다(`api/src/main.ts`).
+- Express 기본 ETag/`X-Powered-By`는 끄고 `Cache-Control: no-store`를 붙인다(`server/src/main.ts`).
 
 ## Prisma와 env
 
 - 스키마의 주인은 계속 `supabase-schema.sql`이다. `prisma migrate`는 쓰지 않는다. DB 스키마를 바꾼 뒤에는
-  `pnpm --filter api prisma:pull`로 introspect해서 `api/prisma/schema.prisma`를 갱신한다.
-- `api/.env`의 pooler 사용자 이름은 `postgres`가 아니라 `postgres.<project-ref>`다. 틀리면 비밀번호가 맞아도
+  `pnpm --filter server prisma:pull`로 introspect해서 `server/prisma/schema.prisma`를 갱신한다.
+- `server/.env`의 pooler 사용자 이름은 `postgres`가 아니라 `postgres.<project-ref>`다. 틀리면 비밀번호가 맞아도
   `P1000`(인증 실패)이 난다. 값은 Supabase Connect → ORMs → Prisma에서 복사한다.
-- 예시 파일이 `api/env.example`인 이유: 루트 `.gitignore`의 `.env*`가 `.env.example`도 무시한다.
+- 예시 파일이 `server/env.example`인 이유: 루트 `.gitignore`의 `.env*`가 `.env.example`도 무시한다.
 - DB가 Nano(최대 커넥션 약 60)라 `connection_limit=5`로 둔다. Nest 인스턴스를 늘리면 곱해서 계산한다.

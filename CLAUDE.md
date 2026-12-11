@@ -246,9 +246,10 @@
   concurrency conflicts. See `docs/gotchas/error-monitoring.md` before adding a write path or a 500
   branch.
 
-## Backend Migration to Nest (`api/`)
+## Backend Migration to Nest (`server/`)
 
-- API routes are moving one at a time to `api/` (NestJS + Prisma, Supabase kept as DB + Auth), switched by
+- API routes are moving one at a time to `server/` (NestJS + Prisma, Supabase kept as DB + Auth; never name a
+  root folder `api/`, Vercel builds it as serverless functions), switched by
   `NEST_API_URL` rewrites in `next.config.ts`. Rewrites must be `beforeFiles`, callers use `apiFetch`, and
   Prisma bypasses RLS so authorization lives in service code. See `docs/gotchas/nest-api-migration.md` before
   moving a route.
