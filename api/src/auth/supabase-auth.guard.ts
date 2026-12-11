@@ -38,9 +38,16 @@ export class SupabaseAuthGuard implements CanActivate {
     const token = this.extractBearer(request) ?? (await this.extractCookieToken(request));
     if (!token) throw unauthorized();
 
-    const { data, error } = await this.supabase.auth.getClaims(token);
-    const userId = data?.claims?.sub;
-    if (error || !userId) throw unauthorized();
+    // getClaims는 만료·서명 오류를 error로 돌려주지 않고 throw하는 경우가 있다(예: "JWT has expired").
+    // 잡지 않으면 500으로 나가므로 검증 실패는 전부 401로 바꾼다.
+    let userId: string | undefined;
+    try {
+      const { data, error } = await this.supabase.auth.getClaims(token);
+      userId = error ? undefined : data?.claims?.sub;
+    } catch {
+      userId = undefined;
+    }
+    if (!userId) throw unauthorized();
 
     request.user = { userId };
     return true;
