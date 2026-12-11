@@ -9,8 +9,26 @@ const withPWA = require('next-pwa')({
   buildExcludes: [/\.map$/],
 });
 
+// NEST_API_URL이 있을 때만 Nest 서버로 넘긴다. 비우면 기존 Next 라우트가 그대로 응답하므로 롤백 스위치로 쓴다.
+// 같은 출처 rewrite라 브라우저의 Supabase 쿠키가 그대로 Nest까지 전달된다.
+const NEST_API_URL = process.env.NEST_API_URL?.replace(/\/+$/, '');
+
 const nextConfig: NextConfig = {
-  /* config options here */
+  async rewrites() {
+    if (!NEST_API_URL) return [];
+    // 배열로 반환하면 afterFiles라서 같은 경로의 기존 route.ts가 먼저 응답하고 rewrite는 적용되지 않는다.
+    // 기존 라우트 파일을 남겨둔 채로 Nest가 가로채야 하므로 beforeFiles에 둔다.
+    return {
+      beforeFiles: [
+        {
+          source: '/api/badminton/sessions/my-sessions',
+          destination: `${NEST_API_URL}/api/badminton/sessions/my-sessions`,
+        },
+      ],
+      afterFiles: [],
+      fallback: [],
+    };
+  },
 };
 
 export default withSentryConfig(withPWA(nextConfig), {
