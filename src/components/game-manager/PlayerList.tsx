@@ -264,7 +264,7 @@ export default function PlayerList({
   const actionBar =
     selectedCount > 0 ? (
       <div
-        className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-t border-gray-200 bg-white px-3 py-2 text-xs shadow-[0_-2px_8px_rgba(0,0,0,0.06)] max-md:fixed max-md:inset-x-0 max-md:bottom-[calc(4rem+env(safe-area-inset-bottom))] max-md:z-40 md:shrink-0 md:rounded-lg md:border"
+        className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-t border-gray-200 bg-white px-3 py-2 text-xs shadow-[0_-2px_8px_rgba(0,0,0,0.06)] max-md:fixed max-md:inset-x-0 max-md:bottom-[calc(4rem+env(safe-area-inset-bottom))] max-md:z-40 md:fixed md:bottom-6 md:left-1/2 md:z-40 md:max-w-[calc(100vw-3rem)] md:-translate-x-1/2 md:rounded-xl md:border md:px-4 md:shadow-lg"
         role="region"
         aria-label="선택한 선수 일괄 변경"
       >
@@ -395,7 +395,7 @@ export default function PlayerList({
         // 기본값이 stretch라, 행이 적으면 카드가 남는 세로 공간만큼 늘어져 버린다
         <div
           className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 content-start gap-2 md:flex-1 md:min-h-0 md:overflow-y-auto scroll-fade ${
-            selectedCount > 0 ? 'max-md:pb-28' : ''
+            selectedCount > 0 ? 'max-md:pb-28 md:pb-20' : ''
           } ${boundedOnDesktop ? 'md:max-h-[65vh] board-fit:max-h-none' : ''}`}
         >
           {sortedPlayers.map((player) => {

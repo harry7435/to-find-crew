@@ -471,6 +471,19 @@ test('참석자 선택 모달 상단 칩: 고른 사람이 모이고, 칩 ✕로
 });
 
 test.describe('인원 풀 카드 다중 선택', () => {
+  test('화면이 짧아 페이지가 스크롤돼도 선택 바는 스크롤 없이 화면 안에 보인다', async ({ page }) => {
+    await registerPlayers(page, ['가', '나', '다', '라', '마', '바']);
+    await page.setViewportSize({ width: page.viewportSize()!.width, height: 480 });
+    // 전제: 페이지가 화면보다 길다(바가 문서 흐름에 있으면 화면 밖으로 밀려날 수 있는 상황)
+    expect(await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight)).toBe(true);
+
+    await pool(page).getByRole('checkbox', { name: '가' }).click();
+    const box = await bulkBar(page).boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(480);
+  });
+
   test('카드를 누르면 선택만 되고 참석 상태는 그대로다', async ({ page }) => {
     await registerPlayers(page, ['가', '나']);
     const card = pool(page).getByRole('checkbox', { name: '가' });
