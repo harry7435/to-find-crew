@@ -418,7 +418,7 @@ export default function PlayerList({
                 tabIndex={0}
                 onClick={() => toggleSelected(player.id)}
                 onKeyDown={(e) => handleCardKeyDown(e, player.id)}
-                className={`relative flex cursor-pointer flex-col gap-1 p-2 pr-9 border rounded-lg hover:shadow-md transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+                className={`relative flex cursor-pointer flex-col gap-1 p-2 pr-9 border rounded-lg hover:shadow-md transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400 ${
                   isPlaying
                     ? 'bg-green-50 border-green-300'
                     : isQueued
@@ -430,7 +430,7 @@ export default function PlayerList({
                           : isPinned
                             ? 'bg-yellow-50 border-yellow-300'
                             : ''
-                } ${isSelected ? 'border-blue-500 ring-2 ring-blue-500' : ''}`}
+                } ${isSelected ? 'border-blue-500 ring-2 ring-inset ring-blue-500' : ''}`}
               >
                 <div className="absolute top-1 right-1">
                   <Button
