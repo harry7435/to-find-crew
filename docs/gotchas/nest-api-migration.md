@@ -57,3 +57,60 @@ Next API routes를 하나씩 `server/`(NestJS + Prisma)로 옮기는 중이다. 
   `P1000`(인증 실패)이 난다. 값은 Supabase Connect → ORMs → Prisma에서 복사한다.
 - 예시 파일이 `server/env.example`인 이유: 루트 `.gitignore`의 `.env*`가 `.env.example`도 무시한다.
 - DB가 Nano(최대 커넥션 약 60)라 `connection_limit=5`로 둔다. Nest 인스턴스를 늘리면 곱해서 계산한다.
+
+## 운영 배포 (AWS EC2)
+
+`api.to-find-crew.kr`은 AWS `to-find-crew` 계정(ap-southeast-1)의 EC2 한 대(t4g.micro, arm64)에서 돈다.
+Caddy(80/443, Let's Encrypt) → Nest 컨테이너(`127.0.0.1:4000`) 구조이고, 설정은 `server/deploy/`에 있다.
+SSH 포트는 열지 않았다. 서버 접속은 콘솔 EC2 → 인스턴스 → 연결 → **Session Manager**로 한다.
+
+### 새 버전 배포
+
+1. 로컬(레포 루트)에서 이미지를 빌드해 ECR에 올린다. 태그는 커밋 short SHA. ECR 리포지토리가 Immutable이라 같은 태그는
+   다시 올릴 수 없다.
+   ```bash
+   TAG=$(git rev-parse --short HEAD)
+   REPO=287858243424.dkr.ecr.ap-southeast-1.amazonaws.com/to-find-crew-server
+   aws ecr get-login-password --region ap-southeast-1 | docker login --username AWS --password-stdin "${REPO%%/*}"
+   docker build --provenance=false --platform linux/arm64 -f server/Dockerfile -t "${REPO}:${TAG}" .
+   docker push "${REPO}:${TAG}"
+   ```
+   - `--provenance=false`가 없으면 태그 없는 부속 항목(attestation)이 같이 올라가 ECR 목록과 수명 주기 개수 계산이 어긋난다.
+   - zsh에서 `$REPO:a66a160`처럼 쓰면 `:a`가 경로 수정자로 해석돼 주소가 깨진다. `${REPO}:${TAG}`로 쓴다.
+2. Session Manager 세션에서 `sudo run-server <TAG>`를 실행한다(`server/deploy/run.sh`와 같은 스크립트). Parameter
+   Store에서 env를 다시 읽고, 컨테이너를 바꾸고, `health: healthy`까지 기다린다.
+3. 운영 Network 탭에서 옮긴 라우트 응답에 `x-served-by: nest`가 있는지 본다.
+
+### 롤백
+
+- 서버 버전만 되돌릴 때: `sudo run-server <이전 TAG>`. ECR 수명 주기 정책이 최근 10개 태그를 남긴다.
+- Nest 자체를 끊을 때: Vercel Production에서 `NEST_API_URL`을 지우고 재배포하거나, Deployments에서 직전 배포를 Instant
+  Rollback한다. 기존 Next 라우트가 다시 응답한다.
+
+### env 바꾸기
+
+- 서버 env는 Parameter Store `/to-find-crew/server/*`에 있다(`DATABASE_URL`만 SecureString). 값을 바꾼 뒤
+  `sudo run-server <현재 TAG>`를 다시 실행해야 컨테이너에 반영된다. EC2 역할은 이 경로만 읽을 수 있다.
+- Vercel env(`NEST_API_URL` 등)는 **저장한 뒤에** Redeploy한다. 저장 전에 누른 재배포에는 반영되지 않는다(실제로 한 번
+  rewrite가 안 켜진 Preview를 보고 헤맸다).
+
+### 로그
+
+- Nest: `sudo docker logs --tail 200 -f to-find-crew-server`. Nest는 시작 로그와 에러만 남기고 요청별 로그는 없다.
+  5xx·예외는 Sentry(`SENTRY_DSN`)로도 간다.
+- 요청별 기록(경로, 상태, 지연 시간)은 Caddy 접근 로그로 본다: `sudo docker logs --tail 200 -f caddy`.
+- 두 컨테이너 모두 Docker 로그가 10MB × 3개로 돌아가며, 서버 밖으로 보내지 않는다(CloudWatch Logs 미사용).
+
+### Preview에서 로그인해 검증하려면
+
+`AuthContext`의 OAuth `redirectTo`가 `NEXT_PUBLIC_APP_URL` 기준이라, 그대로 두면 Preview에서 로그인해도 운영 주소로
+돌아간다. 운영 화면은 정상으로 보여서 Preview를 검증했다고 착각하기 쉽다. Preview에서 로그인하려면 Vercel에
+브랜치 전용(Preview + 해당 브랜치) `NEXT_PUBLIC_APP_URL`을 그 브랜치 주소로 넣고, Supabase Redirect URLs에
+`https://*-harry7435s-projects.vercel.app/**`가 있어야 한다. 로그인 없이도 rewrite 여부는 Preview에서
+`fetch('/api/...')`의 `x-served-by` 헤더(401이어도 붙는다)로 확인할 수 있다.
+
+### 알려진 문제
+
+- CLI `aws ssm send-command`는 명령 전송까지는 성공하지만 서버에서 `StatusDetails: AccessDenied`로 실패한다. IAM 시뮬레이션
+  (리전 컨텍스트 포함)상으로는 허용이라 원인이 아직 밝혀지지 않았다. 대화형 Session Manager는 정상이다. CI에서 원격 명령으로
+  배포를 자동화하기 전에 해결해야 한다.
