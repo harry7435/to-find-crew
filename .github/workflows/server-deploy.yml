@@ -56,6 +56,11 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
           TAG="${INPUT_TAG:-${GITHUB_SHA::7}}"
+          # 태그는 서버에서 root 셸 명령 인자가 되므로 커밋 SHA 형태만 받는다(입력값 셸 주입 방지).
+          if ! [[ "$TAG" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "잘못된 태그: 커밋 SHA(16진수 7~40자)만 허용한다." >&2
+            exit 1
+          fi
           echo "TAG=${TAG}" >> "$GITHUB_ENV"
           echo "배포할 태그: ${TAG}"
 
@@ -65,9 +70,13 @@ jobs:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
           INPUT_TAG: ${{ inputs.tag }}
         run: |
-          if aws ecr describe-images --repository-name "$REPOSITORY" --image-ids "imageTag=${TAG}" >/dev/null 2>&1; then
+          # 권한·네트워크 오류를 "태그 없음"으로 착각하지 않게 ImageNotFoundException만 없음으로 본다.
+          if OUT=$(aws ecr describe-images --repository-name "$REPOSITORY" --image-ids "imageTag=${TAG}" 2>&1); then
             echo "ECR에 ${TAG}가 이미 있어 빌드를 건너뛴다."
             exit 0
+          elif ! grep -q ImageNotFoundException <<<"$OUT"; then
+            echo "$OUT" >&2
+            exit 1
           fi
           if [ -n "$INPUT_TAG" ]; then
             echo "ECR에 ${TAG} 태그가 없다." >&2
@@ -86,12 +95,13 @@ jobs:
           PARAMS=$(jq -n --arg b "$SCRIPT_B64" --arg t "$TAG" '{
             commands: [
               "set -e",
+              "export HOME=/root",
               "echo \($b) | base64 -d > /usr/local/bin/run-server.new",
               "install -m 755 /usr/local/bin/run-server.new /usr/local/bin/run-server",
               "rm -f /usr/local/bin/run-server.new",
-              "/usr/local/bin/run-server \($t)"
+              "/usr/local/bin/run-server '\''\($t)'\''"
             ],
-            executionTimeout: ["600"]
+            executionTimeout: ["540"]
           }')
           CID=$(aws ssm send-command \
             --instance-ids "$INSTANCE_ID" \
@@ -104,8 +114,12 @@ jobs:
           STATUS=Pending
           for _ in $(seq 1 120); do
             sleep 5
-            STATUS=$(aws ssm get-command-invocation --command-id "$CID" --instance-id "$INSTANCE_ID" \
-              --query Status --output text 2>/dev/null || echo Pending)
+            # 전송 직후에는 호출 기록이 아직 없어 InvocationDoesNotExist가 난다. 그 경우만 대기로 보고 다른 오류는 바로 실패한다.
+            if ! STATUS=$(aws ssm get-command-invocation --command-id "$CID" --instance-id "$INSTANCE_ID" \
+              --query Status --output text 2>/tmp/ssm-err); then
+              grep -q InvocationDoesNotExist /tmp/ssm-err || { cat /tmp/ssm-err >&2; exit 1; }
+              STATUS=Pending
+            fi
             case "$STATUS" in Pending|InProgress|Delayed) ;; *) break ;; esac
           done
 
