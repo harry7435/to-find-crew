@@ -1,0 +1,126 @@
+# main에 server/(Nest) 변경이 들어오면 arm64 이미지를 ECR에 올리고 EC2에서 run-server로 교체한다.
+# 수동 실행(workflow_dispatch)에 tag를 주면 빌드 없이 ECR에 있는 그 태그로 배포한다(롤백용).
+#
+# AWS 인증은 GitHub OIDC로 역할 to-find-crew-github-deploy를 맡는다. 저장된 액세스 키는 없다.
+# 이 역할은 ECR to-find-crew-server push와, 이 인스턴스 한 대에 AWS-RunShellScript를 보내는 것만 할 수 있고,
+# 신뢰 정책상 이 레포의 main 브랜치에서 돈 워크플로만 맡을 수 있다.
+name: server-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/server-deploy.yml'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '배포할 기존 이미지 태그(커밋 short SHA). 비우면 현재 커밋을 빌드해 배포한다.'
+        required: false
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+# 배포는 한 번에 하나씩, 진행 중인 배포를 취소하지 않는다(컨테이너 교체 중간에 끊기지 않게).
+concurrency:
+  group: server-deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-southeast-1
+  ROLE_ARN: arn:aws:iam::287858243424:role/to-find-crew-github-deploy
+  REPOSITORY: to-find-crew-server
+  INSTANCE_ID: i-0e9248da3f2f24394
+  HEALTH_URL: https://api.to-find-crew.kr/health
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: 태그 결정
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="${INPUT_TAG:-${GITHUB_SHA::7}}"
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "배포할 태그: ${TAG}"
+
+      # ECR 리포지토리가 Immutable이라 같은 태그는 다시 올릴 수 없다. 재실행이면 이미 있는 이미지를 그대로 쓴다.
+      - name: 이미지 빌드·push
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if aws ecr describe-images --repository-name "$REPOSITORY" --image-ids "imageTag=${TAG}" >/dev/null 2>&1; then
+            echo "ECR에 ${TAG}가 이미 있어 빌드를 건너뛴다."
+            exit 0
+          fi
+          if [ -n "$INPUT_TAG" ]; then
+            echo "ECR에 ${TAG} 태그가 없다." >&2
+            exit 1
+          fi
+          IMAGE="${REGISTRY}/${REPOSITORY}:${TAG}"
+          # --provenance=false: 태그 없는 attestation 항목이 같이 올라가 수명 주기 개수 계산이 어긋나는 것을 막는다.
+          docker build --provenance=false -f server/Dockerfile -t "$IMAGE" .
+          docker push "$IMAGE"
+
+      # 레포의 run.sh를 서버의 /usr/local/bin/run-server로 설치한 뒤 실행한다. 서버 스크립트가 레포와 어긋나지 않게
+      # 매 배포마다 덮어쓴다. 인코딩·따옴표 문제를 피하려고 base64로 보낸다.
+      - name: EC2에 배포
+        run: |
+          SCRIPT_B64=$(base64 -w0 server/deploy/run.sh)
+          PARAMS=$(jq -n --arg b "$SCRIPT_B64" --arg t "$TAG" '{
+            commands: [
+              "set -e",
+              "echo \($b) | base64 -d > /usr/local/bin/run-server.new",
+              "install -m 755 /usr/local/bin/run-server.new /usr/local/bin/run-server",
+              "rm -f /usr/local/bin/run-server.new",
+              "/usr/local/bin/run-server \($t)"
+            ],
+            executionTimeout: ["600"]
+          }')
+          CID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "server-deploy ${TAG} (run ${GITHUB_RUN_ID})" \
+            --parameters "$PARAMS" \
+            --query Command.CommandId --output text)
+          echo "SSM 명령 ID: ${CID}"
+
+          STATUS=Pending
+          for _ in $(seq 1 120); do
+            sleep 5
+            STATUS=$(aws ssm get-command-invocation --command-id "$CID" --instance-id "$INSTANCE_ID" \
+              --query Status --output text 2>/dev/null || echo Pending)
+            case "$STATUS" in Pending|InProgress|Delayed) ;; *) break ;; esac
+          done
+
+          echo "::group::서버 출력"
+          aws ssm get-command-invocation --command-id "$CID" --instance-id "$INSTANCE_ID" \
+            --query '[StandardOutputContent,StandardErrorContent]' --output text
+          echo "::endgroup::"
+          echo "SSM 상태: ${STATUS}"
+          [ "$STATUS" = Success ]
+
+      - name: 외부 health 확인
+        run: |
+          for _ in $(seq 1 10); do
+            curl -fsS "$HEALTH_URL" && exit 0
+            sleep 3
+          done
+          echo "${HEALTH_URL} 응답 실패" >&2
+          exit 1
