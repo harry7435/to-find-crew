@@ -251,8 +251,8 @@
 - API routes are moving one at a time to `server/` (NestJS + Prisma, Supabase kept as DB + Auth; never name a
   root folder `api/`, Vercel builds it as serverless functions), switched by
   `NEST_API_URL` rewrites in `next.config.ts`. Rewrites must be `beforeFiles`, callers use `apiFetch`, and
-  Prisma bypasses RLS so authorization lives in service code. See `docs/gotchas/nest-api-migration.md` before
-  moving a route.
+  Prisma bypasses RLS so authorization lives in service code. Production runs on one AWS EC2 (`api.to-find-crew.kr`);
+  deploy/rollback/logs are in the same doc. See `docs/gotchas/nest-api-migration.md` before moving a route or deploying.
 
 ## Testing / Verification
 

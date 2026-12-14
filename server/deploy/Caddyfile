@@ -11,6 +11,9 @@
 # 설정을 바꾼 뒤: sudo docker exec caddy caddy reload --config /etc/caddy/Caddyfile
 
 api.to-find-crew.kr {
+	# 요청별 접근 로그(경로·상태·지연 시간)를 stdout으로 남긴다. Nest는 요청 로그가 없어서 이게 유일한 요청 기록이다.
+	# Docker 로그 옵션(10MB × 3)으로 크기가 제한된다. Authorization·Cookie 헤더 값은 Caddy가 기본으로 가린다.
+	log
 	encode gzip
 	reverse_proxy 127.0.0.1:4000
 }
