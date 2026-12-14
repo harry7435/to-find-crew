@@ -20,6 +20,8 @@ import PlayerList, {
 import PlayerAddModal from '@/components/game-manager/PlayerAddModal';
 import PlayerEditModal from '@/components/game-manager/PlayerEditModal';
 import RosterManageModal from '@/components/badminton/RosterManageModal';
+import LinkRequestsModal from '@/components/badminton/LinkRequestsModal';
+import { useLinkRequests } from '@/hooks/useLinkRequests';
 import AttendancePickerModal from '@/components/game-manager/AttendancePickerModal';
 import TeamPickActions from '@/components/game-manager/TeamPickActions';
 import CustomTeamPicker from '@/components/game-manager/CustomTeamPicker';
@@ -76,6 +78,13 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
   const [isAddingCourt, setIsAddingCourt] = useState(false);
   const [isAttendancePickerOpen, setIsAttendancePickerOpen] = useState(false);
   const [isRosterOpen, setIsRosterOpen] = useState(false);
+  const [isLinkRequestsOpen, setIsLinkRequestsOpen] = useState(false);
+  const {
+    requests: linkRequests,
+    busyIds: linkBusyIds,
+    approve: approveLink,
+    reject: rejectLink,
+  } = useLinkRequests(sessionId);
   const [leftTab, setLeftTab] = useState<'pool' | 'pick'>('pool');
   // 모바일 전용 하단 탭. 인원/팀뽑기는 왼쪽 카드의 leftTab과 같은 화면이라 서로 맞춘다.
   const [mobileTab, setMobileTab] = useState<MobileSection>('players');
@@ -531,6 +540,8 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                     filter={attendanceFilter}
                     onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
                     onOpenRosterManage={() => setIsRosterOpen(true)}
+                    linkRequestCount={linkRequests.length}
+                    onOpenLinkRequests={() => setIsLinkRequestsOpen(true)}
                     onAddPlayerClick={() => setIsAddPlayerModalOpen(true)}
                   />
                 ) : (
@@ -558,6 +569,8 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 filter={attendanceFilter}
                 onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
                 onOpenRosterManage={() => setIsRosterOpen(true)}
+                linkRequestCount={linkRequests.length}
+                onOpenLinkRequests={() => setIsLinkRequestsOpen(true)}
                 onAddPlayerClick={() => setIsAddPlayerModalOpen(true)}
                 className="mb-3 md:hidden"
               />
@@ -719,6 +732,15 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
         onRemovePlayer={handleRemovePlayer}
         onToggleOneTime={handleToggleOneTime}
         onRemoveSelected={handleRemoveSelected}
+      />
+
+      <LinkRequestsModal
+        isOpen={isLinkRequestsOpen}
+        onClose={() => setIsLinkRequestsOpen(false)}
+        requests={linkRequests}
+        busyIds={linkBusyIds}
+        onApprove={approveLink}
+        onReject={rejectLink}
       />
 
       <AttendancePickerModal

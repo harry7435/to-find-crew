@@ -15,17 +15,20 @@ import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
 import { addFavoriteSessionId } from '@/utils/guestFavorites';
 import { setLoginReturnTo } from '@/utils/loginReturn';
+import LinkGuestStep, { type LinkableGuest } from '@/components/badminton/LinkGuestStep';
 
 export default function InvitePage() {
   const params = useParams();
   const router = useRouter();
-  const { user, loading: authLoading } = useAuth();
+  const { user, profile, loading: authLoading } = useAuth();
   const accessCode = params.code as string;
 
   const [session, setSession] = useState<BadmintonSession | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isJoining, setIsJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 로그인 참가 직후, 운영진이 미리 등록한 명단 중 본인을 고르는 단계(있을 때만)
+  const [linkStep, setLinkStep] = useState<{ sessionId: string; guests: LinkableGuest[] } | null>(null);
 
   // 게스트 정보 입력 폼
   const [guestInfo, setGuestInfo] = useState({
@@ -145,6 +148,22 @@ export default function InvitePage() {
       }
 
       toast.success('번개 모임에 참가했습니다!');
+
+      // 이번에 새로 참가한 경우에만, 세션에 등록 명단이 있으면 본인이 있는지 묻는다(자동으로 합치지 않는다).
+      if (!result.already_joined) {
+        const { data: guests, error: guestsError } = await supabase
+          .from('guest_participants')
+          .select('id, name, gender, skill_level')
+          .eq('session_id', result.session.id)
+          .order('name', { ascending: true });
+        if (guestsError) {
+          reportError('연결할 등록 명단 조회에 실패했습니다', guestsError, { sessionId: result.session.id });
+        } else if (guests && guests.length > 0) {
+          // 계정 이름이 별명인 경우가 많아 이름이 같은지와 상관없이 명단 전체를 보여준다(합치기는 운영진 승인).
+          setLinkStep({ sessionId: result.session.id, guests });
+          return;
+        }
+      }
       router.push(`/badminton/${result.session.id}`);
     } catch (error) {
       console.error('Join error:', error);
@@ -245,7 +264,14 @@ export default function InvitePage() {
           <CardTitle>번개 모임 참가</CardTitle>
         </CardHeader>
         <CardContent>
-          {user ? (
+          {linkStep ? (
+            <LinkGuestStep
+              sessionId={linkStep.sessionId}
+              guests={linkStep.guests}
+              myName={profile?.name}
+              onDone={() => router.push(`/badminton/${linkStep.sessionId}`)}
+            />
+          ) : user ? (
             <div className="space-y-4">
               <p className="text-sm text-gray-600">로그인된 상태로 번개 모임에 참가합니다.</p>
               <Button onClick={handleAuthenticatedJoin} disabled={isJoining} className="w-full">

@@ -18,6 +18,7 @@ import {
   Users,
   UserMinus,
   Check,
+  Link2,
 } from 'lucide-react';
 import { formatElapsed } from '@/utils/formatElapsed';
 import { useTicker } from '@/hooks/useTicker';
@@ -133,6 +134,9 @@ interface PlayerPoolActionsProps {
   /** 없으면(체험판) 인원 관리 버튼을 숨긴다. */
   onOpenRosterManage?: () => void;
   onAddPlayerClick: () => void;
+  /** 대기 중인 등록 명단 연결 요청 수. 0이거나 없으면 버튼을 숨긴다. */
+  linkRequestCount?: number;
+  onOpenLinkRequests?: () => void;
   className?: string;
 }
 
@@ -144,6 +148,8 @@ export function PlayerPoolActions({
   onOpenAttendancePicker,
   onOpenRosterManage,
   onAddPlayerClick,
+  linkRequestCount = 0,
+  onOpenLinkRequests,
   className = '',
 }: PlayerPoolActionsProps) {
   const attendingCount = players.filter((p) => p.attending).length;
@@ -156,6 +162,12 @@ export function PlayerPoolActions({
         <Button size="sm" variant="outline" onClick={onOpenAttendancePicker} className="text-xs px-2.5">
           <ListChecks className="h-3.5 w-3.5 mr-1" />
           참석자 선택
+        </Button>
+      )}
+      {onOpenLinkRequests && linkRequestCount > 0 && (
+        <Button size="sm" variant="outline" onClick={onOpenLinkRequests} className="text-xs px-2.5">
+          <Link2 className="h-3.5 w-3.5 mr-1" />
+          연결 요청 {linkRequestCount}
         </Button>
       )}
       {onOpenRosterManage && (
