@@ -18,8 +18,11 @@ interface LinkGuestStepProps {
   guests: LinkableGuest[];
   /** 내 프로필 이름. 같은 이름의 등록 명단을 목록 맨 위로 올리는 데만 쓴다(미리 선택하지 않는다). */
   myName?: string | null;
-  /** 요청을 보냈든 건너뛰었든 세션으로 넘어갈 때 부른다. */
-  onDone: () => void;
+  /**
+   * 세션으로 넘어갈 때 부른다. answered는 요청을 보냈거나 "명단에 없어요"로 답했으면 true,
+   * 요청이 실패한 채 건너뛰었으면 false(다음 참가 때 다시 묻는다).
+   */
+  onDone: (answered: boolean) => void;
 }
 
 /** 이름 비교용 정규화: 앞뒤·중간 공백을 모두 없애고 대소문자를 무시한다. */
@@ -63,7 +66,7 @@ export default function LinkGuestStep({ sessionId, guests, myName, onDone }: Lin
       const result = await response.json().catch(() => null);
       if (!response.ok) throw new Error(result?.error || '요청을 보내지 못했습니다');
       toast.success('운영진에게 요청을 보냈어요', { description: '운영진이 확인하면 명단이 합쳐져요' });
-      onDone();
+      onDone(true);
     } catch (error) {
       console.error('Link request error:', error);
       setFailed(true);
@@ -111,7 +114,7 @@ export default function LinkGuestStep({ sessionId, guests, myName, onDone }: Lin
       <Button onClick={handleSend} disabled={!selectedId || isSending} className="w-full">
         {isSending ? '보내는 중...' : failed ? '다시 보내기' : '이 분이 저예요 (운영진에게 확인 요청)'}
       </Button>
-      <Button variant="outline" onClick={onDone} disabled={isSending} className="w-full">
+      <Button variant="outline" onClick={() => onDone(!failed)} disabled={isSending} className="w-full">
         {failed ? '건너뛰고 입장하기' : '명단에 없어요'}
       </Button>
     </div>

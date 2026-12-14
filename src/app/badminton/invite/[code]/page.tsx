@@ -15,6 +15,7 @@ import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
 import { addFavoriteSessionId } from '@/utils/guestFavorites';
 import { setLoginReturnTo } from '@/utils/loginReturn';
+import { hasAnsweredLinkStep, markLinkStepAnswered } from '@/utils/linkStepAnswered';
 import LinkGuestStep, { type LinkableGuest } from '@/components/badminton/LinkGuestStep';
 
 export default function InvitePage() {
@@ -149,18 +150,29 @@ export default function InvitePage() {
 
       toast.success('번개 모임에 참가했습니다!');
 
-      // 이번에 새로 참가한 경우에만, 세션에 등록 명단이 있으면 본인이 있는지 묻는다(자동으로 합치지 않는다).
-      if (!result.already_joined) {
-        const { data: guests, error: guestsError } = await supabase
-          .from('guest_participants')
-          .select('id, name, gender, skill_level')
-          .eq('session_id', result.session.id)
-          .order('name', { ascending: true });
-        if (guestsError) {
-          reportError('연결할 등록 명단 조회에 실패했습니다', guestsError, { sessionId: result.session.id });
-        } else if (guests && guests.length > 0) {
+      // 이 세션에서 아직 답하지 않았고 대기 중인 요청도 없으면, 등록 명단 중 본인이 있는지 묻는다(자동으로 합치지 않는다).
+      // 이미 참가한 경우(already_joined)도 묻는다: 명단 화면에서 새로고침하고 다시 누른 사람도 답할 기회가 있어야 한다.
+      const sessionId: string = result.session.id;
+      if (user && !hasAnsweredLinkStep(sessionId)) {
+        const [guestsResult, pendingResult] = await Promise.all([
+          supabase
+            .from('guest_participants')
+            .select('id, name, gender, skill_level')
+            .eq('session_id', sessionId)
+            .order('name', { ascending: true }),
+          // 운영진에게는 세션의 요청이 전부 보이므로 내 요청만 고른다.
+          supabase
+            .from('participant_link_requests')
+            .select('id, session_participant:session_participants!inner(user_id)')
+            .eq('session_id', sessionId)
+            .eq('session_participant.user_id', user.id)
+            .limit(1),
+        ]);
+        if (guestsResult.error || pendingResult.error) {
+          reportError('연결할 등록 명단 조회에 실패했습니다', guestsResult.error ?? pendingResult.error, { sessionId });
+        } else if (guestsResult.data.length > 0 && pendingResult.data.length === 0) {
           // 계정 이름이 별명인 경우가 많아 이름이 같은지와 상관없이 명단 전체를 보여준다(합치기는 운영진 승인).
-          setLinkStep({ sessionId: result.session.id, guests });
+          setLinkStep({ sessionId, guests: guestsResult.data });
           return;
         }
       }
@@ -269,7 +281,10 @@ export default function InvitePage() {
               sessionId={linkStep.sessionId}
               guests={linkStep.guests}
               myName={profile?.name}
-              onDone={() => router.push(`/badminton/${linkStep.sessionId}`)}
+              onDone={(answered) => {
+                if (answered) markLinkStepAnswered(linkStep.sessionId);
+                router.push(`/badminton/${linkStep.sessionId}`);
+              }}
             />
           ) : user ? (
             <div className="space-y-4">
