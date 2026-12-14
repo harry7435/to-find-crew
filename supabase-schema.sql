@@ -811,3 +811,164 @@ GRANT EXECUTE ON FUNCTION delete_push_subscription(UUID, TEXT) TO anon, authenti
 -- guest_participants의 anon/authenticated 테이블 단위 권한은 확인했으므로 별도 GRANT는 필요 없다.
 -- 초대 링크로 들어온 게스트는 기본값(false)이며, 운영진이 보드에서 직접 등록/수정할 때만 true가 된다.
 ALTER TABLE guest_participants ADD COLUMN IF NOT EXISTS is_one_time BOOLEAN NOT NULL DEFAULT false;
+
+-- ============================================
+-- 등록 명단 연결 요청 (participant_link_requests, additive only)
+-- ============================================
+-- 운영진이 게스트로 미리 등록한 사람이 참가코드/초대 링크로 로그인해 들어오면 같은 사람이 두 명이 된다.
+-- 이름 자동 매칭은 하지 않는다(docs/gotchas/invite-duplicate-participant-prevention.md).
+-- 참가자 본인은 "이 게스트가 나"라는 요청만 남기고(INSERT 정책), 운영진이 승인하면
+-- approve_participant_link_request()가 한 트랜잭션으로 합친다(게스트 표시 정보 → session_participant_overrides,
+-- 보드 상태 이전, board_games.player_ids 치환, 게스트 삭제). 기각/취소는 요청 row만 지운다(DELETE 정책).
+-- 대기 중인 요청만 row로 존재한다. UPDATE 정책은 없다(다시 요청하려면 지우고 다시 넣는다).
+-- 기존 테이블은 건드리지 않고 이 새 테이블의 정책과 함수만 추가한다.
+CREATE TABLE participant_link_requests (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  session_id UUID NOT NULL REFERENCES badminton_sessions(id) ON DELETE CASCADE,
+  session_participant_id UUID NOT NULL REFERENCES session_participants(id) ON DELETE CASCADE,
+  guest_participant_id UUID NOT NULL REFERENCES guest_participants(id) ON DELETE CASCADE,
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+  -- 한 사람은 대기 중인 요청을 하나만 가진다. 같은 게스트에 여러 명이 요청하는 것은 허용하고 운영진이 고른다.
+  UNIQUE (session_participant_id)
+);
+
+CREATE INDEX idx_participant_link_requests_session_id ON participant_link_requests(session_id);
+
+ALTER TABLE participant_link_requests ENABLE ROW LEVEL SECURITY;
+
+-- 운영진은 세션의 요청 전체를, 참가자는 자기 요청만 본다(Realtime 구독도 이 정책을 따른다).
+CREATE POLICY "Organizers and requesters can read link requests" ON participant_link_requests FOR SELECT USING (
+  is_session_organizer(session_id)
+  OR EXISTS (
+    SELECT 1 FROM session_participants sp
+    WHERE sp.id = participant_link_requests.session_participant_id
+    AND sp.user_id::text = auth.uid()::text
+  )
+);
+
+ALTER PUBLICATION supabase_realtime ADD TABLE participant_link_requests;
+ALTER TABLE participant_link_requests REPLICA IDENTITY FULL;
+
+-- 본인(session_participant가 내 것이고 그 세션 소속)이 같은 세션의 게스트를 가리키는 요청만 만들 수 있다.
+CREATE POLICY "Participants can create own link requests" ON participant_link_requests FOR INSERT WITH CHECK (
+  EXISTS (
+    SELECT 1 FROM session_participants sp
+    WHERE sp.id = participant_link_requests.session_participant_id
+    AND sp.session_id = participant_link_requests.session_id
+    AND sp.user_id::text = auth.uid()::text
+  )
+  AND EXISTS (
+    SELECT 1 FROM guest_participants gp
+    WHERE gp.id = participant_link_requests.guest_participant_id
+    AND gp.session_id = participant_link_requests.session_id
+  )
+);
+
+-- 운영진은 거절, 요청자 본인은 취소.
+CREATE POLICY "Organizers and requesters can delete link requests" ON participant_link_requests FOR DELETE USING (
+  is_session_organizer(session_id)
+  OR EXISTS (
+    SELECT 1 FROM session_participants sp
+    WHERE sp.id = participant_link_requests.session_participant_id
+    AND sp.user_id::text = auth.uid()::text
+  )
+);
+
+-- 승인: 게스트 명단을 로그인 참가자로 합친다. 운영진만 호출할 수 있고 전체가 한 트랜잭션이다.
+-- 실패 사유는 RAISE EXCEPTION 메시지로 구분하고 API 라우트가 상태 코드로 옮긴다:
+--   not_organizer → 403, request_not_found / guest_not_found / participant_not_found → 404(또는 409),
+--   both_in_same_game / both_in_active_games → 409.
+-- SECURITY DEFINER라 RLS를 우회하므로 위의 is_session_organizer 확인이 유일한 권한 검사다.
+CREATE OR REPLACE FUNCTION approve_participant_link_request(p_request_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_req participant_link_requests%ROWTYPE;
+  v_guest guest_participants%ROWTYPE;
+  v_sp_exists BOOLEAN;
+  v_state board_player_state%ROWTYPE;
+BEGIN
+  SELECT * INTO v_req FROM participant_link_requests WHERE id = p_request_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'request_not_found';
+  END IF;
+
+  IF NOT is_session_organizer(v_req.session_id) THEN
+    RAISE EXCEPTION 'not_organizer';
+  END IF;
+
+  SELECT * INTO v_guest FROM guest_participants
+    WHERE id = v_req.guest_participant_id AND session_id = v_req.session_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'guest_not_found';
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1 FROM session_participants
+    WHERE id = v_req.session_participant_id AND session_id = v_req.session_id
+  ) INTO v_sp_exists;
+  IF NOT v_sp_exists THEN
+    RAISE EXCEPTION 'participant_not_found';
+  END IF;
+
+  -- 같은 게임에 둘 다 들어 있으면 합칠 수 없다.
+  IF EXISTS (
+    SELECT 1 FROM board_games
+    WHERE session_id = v_req.session_id
+    AND player_ids @> ARRAY[v_req.guest_participant_id, v_req.session_participant_id]
+  ) THEN
+    RAISE EXCEPTION 'both_in_same_game';
+  END IF;
+
+  -- 둘이 각각 다른 대기/진행 중 게임에 있으면, 합친 뒤 한 사람이 동시에 두 게임에 있게 된다.
+  IF EXISTS (
+    SELECT 1 FROM board_games
+    WHERE session_id = v_req.session_id AND status IN ('queued', 'playing')
+    AND player_ids @> ARRAY[v_req.guest_participant_id]
+  ) AND EXISTS (
+    SELECT 1 FROM board_games
+    WHERE session_id = v_req.session_id AND status IN ('queued', 'playing')
+    AND player_ids @> ARRAY[v_req.session_participant_id]
+  ) THEN
+    RAISE EXCEPTION 'both_in_active_games';
+  END IF;
+
+  -- 지난 게임 기록까지 포함해 이 세션의 모든 게임에서 게스트 id를 참가자 id로 바꾼다.
+  UPDATE board_games
+    SET player_ids = array_replace(player_ids, v_req.guest_participant_id, v_req.session_participant_id)
+    WHERE session_id = v_req.session_id
+    AND player_ids @> ARRAY[v_req.guest_participant_id];
+
+  -- 표시 정보는 운영진이 이미 고친 값(null이 아닌 필드)을 덮어쓰지 않고 빈 곳에만 채운다.
+  INSERT INTO session_participant_overrides (session_id, session_participant_id, name, gender, skill_level, age_group)
+    VALUES (v_req.session_id, v_req.session_participant_id, v_guest.name, v_guest.gender, v_guest.skill_level, v_guest.age_group)
+    ON CONFLICT (session_participant_id) DO UPDATE SET
+      name = COALESCE(session_participant_overrides.name, EXCLUDED.name),
+      gender = COALESCE(session_participant_overrides.gender, EXCLUDED.gender),
+      skill_level = COALESCE(session_participant_overrides.skill_level, EXCLUDED.skill_level),
+      age_group = COALESCE(session_participant_overrides.age_group, EXCLUDED.age_group),
+      updated_at = NOW();
+
+  -- 보드 상태를 게스트 것으로 옮긴다. 게스트 상태 행이 없으면 참가자 행은 그대로 둔다.
+  SELECT * INTO v_state FROM board_player_state WHERE guest_participant_id = v_req.guest_participant_id;
+  IF FOUND THEN
+    UPDATE board_player_state
+      SET attending = v_state.attending, player_status = v_state.player_status,
+          pinned = v_state.pinned, waiting_since = v_state.waiting_since
+      WHERE session_participant_id = v_req.session_participant_id;
+    IF NOT FOUND THEN
+      INSERT INTO board_player_state (session_id, session_participant_id, attending, player_status, pinned, waiting_since)
+        VALUES (v_req.session_id, v_req.session_participant_id, v_state.attending, v_state.player_status, v_state.pinned, v_state.waiting_since);
+    END IF;
+  END IF;
+
+  -- 게스트를 지우면 그 상태 행과 같은 게스트를 가리키는 다른 요청(이 요청 포함)이 cascade로 함께 지워진다.
+  DELETE FROM guest_participants WHERE id = v_req.guest_participant_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION approve_participant_link_request(UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION approve_participant_link_request(UUID) TO authenticated;

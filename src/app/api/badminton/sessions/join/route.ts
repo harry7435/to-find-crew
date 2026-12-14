@@ -4,6 +4,8 @@ import { reportError } from '@/lib/monitoring';
 
 interface JoinSessionRequest {
   access_code: string;
+  /** 참가하면서 "운영진이 등록한 이 명단이 나"라고 연결 요청을 남길 게스트 id(선택). 합치기는 운영진 승인. */
+  link_guest_participant_id?: string;
 }
 
 export async function POST(request: NextRequest) {
@@ -73,14 +75,18 @@ export async function POST(request: NextRequest) {
     }
 
     // 세션 참가
-    const { error: joinError } = await supabase.from('session_participants').insert([
-      {
-        session_id: session.id,
-        user_id: user.id,
-      },
-    ]);
+    const { data: joined, error: joinError } = await supabase
+      .from('session_participants')
+      .insert([
+        {
+          session_id: session.id,
+          user_id: user.id,
+        },
+      ])
+      .select('id')
+      .single();
 
-    if (joinError) {
+    if (joinError || !joined) {
       console.error('Join session error:', joinError);
       reportError('[api] POST /api/badminton/sessions/join: Failed to join session', joinError, {
         route: '/api/badminton/sessions/join',
@@ -88,8 +94,30 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to join session' }, { status: 500 });
     }
 
+    // 연결 요청은 참가 행이 있어야 남길 수 있어 참가 직후에 넣는다. 실패해도 참가는 끝났으므로 성공으로 돌려주고 표시만 한다.
+    // 권한(내 참가 행 + 같은 세션의 게스트)은 participant_link_requests의 INSERT 정책이 확인한다.
+    let linkRequestFailed = false;
+    if (body.link_guest_participant_id) {
+      const { error: linkError } = await supabase.from('participant_link_requests').insert({
+        session_id: session.id,
+        session_participant_id: joined.id,
+        guest_participant_id: body.link_guest_participant_id,
+      });
+      if (linkError) {
+        linkRequestFailed = true;
+        // 42501(정책 거부: 다른 세션의 게스트), 23503(게스트가 그 사이 삭제됨)은 사용자 쪽 상황이라 보고하지 않는다.
+        if (linkError.code !== '42501' && linkError.code !== '23503') {
+          console.error('Link request insert error:', linkError);
+          reportError('[api] POST /api/badminton/sessions/join: Failed to create link request', linkError, {
+            route: '/api/badminton/sessions/join',
+          });
+        }
+      }
+    }
+
     return NextResponse.json({
       success: true,
+      ...(linkRequestFailed ? { link_request_failed: true } : {}),
       session: {
         id: session.id,
         name: session.name,

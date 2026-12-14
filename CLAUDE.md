@@ -227,8 +227,9 @@
 
 ## Invite Flow: Guest/Login Duplicate-Participant Prevention
 
-- Guest/login duplicate-person matching is deliberately manual (organizer choice on the invite
-  page), not automatic — auto-matching by name was explicitly considered and rejected. See
+- Guest/login duplicate-person matching is deliberately manual, not automatic — auto-matching by name
+  was explicitly considered and rejected. The participant only *requests* "this guest is me"
+  (`participant_link_requests`); organizers approve (merge, via an SQL function) or reject. The step lists all guests (name match only sorts them first). See
   `docs/gotchas/invite-duplicate-participant-prevention.md` before adding any linking/matching
   logic between `guest_participants` and `users`.
 
