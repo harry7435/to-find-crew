@@ -1,0 +1,45 @@
+# server/(Nest)가 바뀐 PR에서 lint·타입 검사·빌드와 운영 이미지 빌드(push 없음)까지 확인한다.
+# 운영 서버가 arm64(t4g)라 같은 아키텍처 러너에서 이미지를 빌드한다. public 레포라 arm 러너가 무료다.
+name: server-ci
+
+on:
+  pull_request:
+    paths:
+      - 'server/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/server-*.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    env:
+      # prisma generate는 DB에 연결하지 않지만 schema의 env()가 비어 있으면 실패한다(Dockerfile과 같은 더미 값).
+      DATABASE_URL: postgresql://x:x@localhost:5432/x
+      DIRECT_URL: postgresql://x:x@localhost:5432/x
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter server
+      # build가 prisma generate를 먼저 해야 typecheck가 생성된 Client 타입을 찾는다.
+      - run: pnpm --filter server run build
+      - run: pnpm --filter server run typecheck
+      - run: pnpm --filter server run lint
+
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --provenance=false -f server/Dockerfile -t to-find-crew-server:ci .

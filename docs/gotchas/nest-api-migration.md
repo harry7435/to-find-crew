@@ -64,33 +64,37 @@ Next API routes를 하나씩 `server/`(NestJS + Prisma)로 옮기는 중이다. 
 Caddy(80/443, Let's Encrypt) → Nest 컨테이너(`127.0.0.1:4000`) 구조이고, 설정은 `server/deploy/`에 있다.
 SSH 포트는 열지 않았다. 서버 접속은 콘솔 EC2 → 인스턴스 → 연결 → **Session Manager**로 한다.
 
-### 새 버전 배포
+### 새 버전 배포 (자동)
 
-1. 로컬(레포 루트)에서 이미지를 빌드해 ECR에 올린다. 태그는 커밋 short SHA. ECR 리포지토리가 Immutable이라 같은 태그는
-   다시 올릴 수 없다.
-   ```bash
-   TAG=$(git rev-parse --short HEAD)
-   REPO=287858243424.dkr.ecr.ap-southeast-1.amazonaws.com/to-find-crew-server
-   aws ecr get-login-password --region ap-southeast-1 | docker login --username AWS --password-stdin "${REPO%%/*}"
-   docker build --provenance=false --platform linux/arm64 -f server/Dockerfile -t "${REPO}:${TAG}" .
-   docker push "${REPO}:${TAG}"
-   ```
-   - `--provenance=false`가 없으면 태그 없는 부속 항목(attestation)이 같이 올라가 ECR 목록과 수명 주기 개수 계산이 어긋난다.
-   - zsh에서 `$REPO:a66a160`처럼 쓰면 `:a`가 경로 수정자로 해석돼 주소가 깨진다. `${REPO}:${TAG}`로 쓴다.
-2. Session Manager 세션에서 `sudo run-server <TAG>`를 실행한다(`server/deploy/run.sh`와 같은 스크립트). Parameter
-   Store에서 env를 다시 읽고, 컨테이너를 바꾸고, `health: healthy`까지 기다린다.
-3. 운영 Network 탭에서 옮긴 라우트 응답에 `x-served-by: nest`가 있는지 본다.
+`main`에 `server/**`, `pnpm-lock.yaml`, `.github/workflows/server-deploy.yml` 변경이 들어오면 GitHub Actions
+`server-deploy`가 배포한다. PR 단계에서는 `server-ci`가 lint·typecheck·build와 이미지 빌드(push 없음)를 확인한다.
 
-### 롤백
+1. arm64 러너(`ubuntu-24.04-arm`, public 레포라 무료)에서 이미지를 빌드해 ECR에 커밋 short SHA(7자리) 태그로 push한다.
+   ECR이 Immutable이라 같은 태그가 이미 있으면(재실행) 빌드를 건너뛴다.
+2. SSM Run Command로 서버에 레포의 `server/deploy/run.sh`를 `/usr/local/bin/run-server`로 설치하고 `run-server <TAG>`를
+   실행한다. 서버 스크립트는 매 배포마다 레포 것으로 덮어쓰므로 서버에서 직접 고치지 않는다.
+3. 서버 출력(`health: healthy`)과 SSM 상태가 `Success`인지 보고, 마지막으로 `https://api.to-find-crew.kr/health`를 확인한다.
+4. 라우트를 새로 옮긴 배포라면 운영 Network 탭에서 그 라우트 응답에 `x-served-by: nest`가 있는지 사람이 본다.
 
-- 서버 버전만 되돌릴 때: `sudo run-server <이전 TAG>`. ECR 수명 주기 정책이 최근 10개 태그를 남긴다.
+AWS 인증은 GitHub OIDC로 IAM 역할 `to-find-crew-github-deploy`를 맡는다(저장된 액세스 키 없음). 신뢰 정책은 이 레포의
+`main` 브랜치만 허용하고, 권한(인라인 `deploy-server`)은 ECR `to-find-crew-server` push와 이 인스턴스 한 대에
+`AWS-RunShellScript`를 보내고 결과를 읽는 것뿐이다. 다른 브랜치에서는 배포 워크플로가 역할을 맡지 못한다.
+
+### 수동 배포·롤백
+
+- Actions → `server-deploy` → Run workflow. `tag`를 비우면 선택한 커밋을 빌드해 배포하고, `tag`에 이전 태그를 넣으면
+  빌드 없이 그 이미지로 되돌린다. ECR 수명 주기 정책이 최근 10개 태그를 남긴다.
+- Actions를 못 쓸 때: Session Manager 세션에서 `sudo run-server <TAG>`.
 - Nest 자체를 끊을 때: Vercel Production에서 `NEST_API_URL`을 지우고 재배포하거나, Deployments에서 직전 배포를 Instant
   Rollback한다. 기존 Next 라우트가 다시 응답한다.
+- 로컬에서 이미지를 직접 올려야 하면 `--provenance=false --platform linux/arm64`로 빌드한다. 빠뜨리면 태그 없는
+  attestation 항목이 같이 올라가 ECR 목록과 수명 주기 개수 계산이 어긋난다. zsh에서는 `$REPO:a66a160`의 `:a`가 경로
+  수정자로 해석되므로 `${REPO}:${TAG}`로 쓴다.
 
 ### env 바꾸기
 
 - 서버 env는 Parameter Store `/to-find-crew/server/*`에 있다(`DATABASE_URL`만 SecureString). 값을 바꾼 뒤
-  `sudo run-server <현재 TAG>`를 다시 실행해야 컨테이너에 반영된다. EC2 역할은 이 경로만 읽을 수 있다.
+  현재 태그로 다시 배포해야(Run workflow에 현재 `tag`, 또는 `sudo run-server <현재 TAG>`) 컨테이너에 반영된다. EC2 역할은 이 경로만 읽을 수 있다.
 - Vercel env(`NEST_API_URL` 등)는 **저장한 뒤에** Redeploy한다. 저장 전에 누른 재배포에는 반영되지 않는다(실제로 한 번
   rewrite가 안 켜진 Preview를 보고 헤맸다).
 
@@ -111,6 +115,7 @@ SSH 포트는 열지 않았다. 서버 접속은 콘솔 EC2 → 인스턴스 →
 
 ### 알려진 문제
 
-- CLI `aws ssm send-command`는 명령 전송까지는 성공하지만 서버에서 `StatusDetails: AccessDenied`로 실패한다. IAM 시뮬레이션
-  (리전 컨텍스트 포함)상으로는 허용이라 원인이 아직 밝혀지지 않았다. 대화형 Session Manager는 정상이다. CI에서 원격 명령으로
-  배포를 자동화하기 전에 해결해야 한다.
+- 로컬 CLI가 `aws login`으로 받는 `AccountFullAccessRole`(`account-access.amazonaws.com` 서비스가 발급하는 역할)로는
+  `aws ssm send-command`가 서버에 닿기 전에 `StatusDetails: AccessDenied`로 실패한다. IAM 시뮬레이션은 허용이고, 조직
+  RCP(데이터 경계 기본 정책)에는 SSM이 대상에 없다. 일반 IAM 역할(`to-find-crew-github-deploy`)로 보내면 같은 명령이
+  성공하므로 이 신원 쪽 문제로 보고 더 파지 않았다. 대화형 Session Manager는 정상이다.
