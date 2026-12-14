@@ -1,4 +1,5 @@
 {
+  "installCommand": "pnpm install --frozen-lockfile --filter to-find-crew",
   "crons": [
     {
       "path": "/api/ping",

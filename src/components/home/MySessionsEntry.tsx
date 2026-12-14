@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/AuthContext';
+import { apiFetch } from '@/lib/api-fetch';
 import { recordApiFailure, reportError } from '@/lib/monitoring';
 import { supabase } from '@/lib/supabase';
 import { getFavoriteSessionIds } from '@/utils/guestFavorites';
@@ -131,7 +132,7 @@ function LoadingList({ title }: { title: string }) {
 
 async function loadMine(): Promise<HomeSession[]> {
   try {
-    const response = await fetch('/api/badminton/sessions/my-sessions').catch((error) => {
+    const response = await apiFetch('/api/badminton/sessions/my-sessions').catch((error) => {
       recordApiFailure('GET', '/api/badminton/sessions/my-sessions', 'network');
       throw error;
     });

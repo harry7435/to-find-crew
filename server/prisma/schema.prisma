@@ -1,0 +1,407 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model users {
+  id                                                      String                 @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  email                                                   String                 @unique
+  name                                                    String
+  profile_image                                           String?
+  bio                                                     String?
+  provider                                                String
+  created_at                                              DateTime?              @default(now()) @db.Timestamptz(6)
+  updated_at                                              DateTime?              @default(now()) @db.Timestamptz(6)
+  gender                                                  String?
+  skill_level                                             Int?                   @default(1)
+  phone                                                   String?
+  badminton_sessions                                      badminton_sessions[]
+  crew_members                                            crew_members[]
+  crews                                                   crews[]
+  gm_sessions                                             gm_sessions[]
+  meeting_participants                                    meeting_participants[]
+  meetings                                                meetings[]
+  messages                                                messages[]
+  session_organizers_session_organizers_granted_byTousers session_organizers[]   @relation("session_organizers_granted_byTousers")
+  session_organizers_session_organizers_user_idTousers    session_organizers[]   @relation("session_organizers_user_idTousers")
+  session_participants                                    session_participants[]
+  team_members                                            team_members[]
+
+  @@index([email], map: "idx_users_email")
+}
+
+model badminton_sessions {
+  id                            String                          @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name                          String
+  venue_name                    String
+  session_date                  DateTime                        @db.Timestamptz(6)
+  max_participants              Int                             @default(20)
+  access_code                   String                          @unique
+  creator_id                    String                          @db.Uuid
+  court_count                   Int?                            @default(1)
+  status                        String?                         @default("open")
+  created_at                    DateTime?                       @default(now()) @db.Timestamptz(6)
+  updated_at                    DateTime?                       @default(now()) @db.Timestamptz(6)
+  creator                       users                           @relation(fields: [creator_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  board_games                   board_games[]
+  board_player_state            board_player_state[]
+  courts                        courts[]
+  games                         games[]
+  guest_participants            guest_participants[]
+  push_subscriptions            push_subscriptions[]
+  session_organizers            session_organizers[]
+  session_participant_overrides session_participant_overrides[]
+  session_participants          session_participants[]
+  teams                         teams[]
+
+  @@index([access_code], map: "idx_badminton_sessions_access_code")
+  @@index([creator_id], map: "idx_badminton_sessions_creator_id")
+  @@index([session_date], map: "idx_badminton_sessions_session_date")
+}
+
+model session_organizers {
+  id                                         String             @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  session_id                                 String             @db.Uuid
+  user_id                                    String             @db.Uuid
+  granted_by                                 String             @db.Uuid
+  granted_at                                 DateTime           @default(now()) @db.Timestamptz(6)
+  users_session_organizers_granted_byTousers users              @relation("session_organizers_granted_byTousers", fields: [granted_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  session                                    badminton_sessions @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_session_organizers_user_idTousers    users              @relation("session_organizers_user_idTousers", fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([session_id, user_id])
+  @@index([session_id], map: "idx_session_organizers_session_id")
+}
+
+model session_participants {
+  id                            String                         @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  session_id                    String                         @db.Uuid
+  user_id                       String                         @db.Uuid
+  joined_at                     DateTime?                      @default(now()) @db.Timestamptz(6)
+  games_played                  Int?                           @default(0)
+  board_player_state            board_player_state?
+  push_subscriptions            push_subscriptions[]
+  session_participant_overrides session_participant_overrides?
+  session                       badminton_sessions             @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                         users                          @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([session_id, user_id])
+  @@index([session_id], map: "idx_session_participants_session_id")
+  @@index([user_id], map: "idx_session_participants_user_id")
+}
+
+model guest_participants {
+  id                 String               @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  session_id         String               @db.Uuid
+  name               String
+  gender             String
+  skill_level        Int
+  age_group          String
+  joined_at          DateTime?            @default(now()) @db.Timestamptz(6)
+  games_played       Int?                 @default(0)
+  is_one_time        Boolean              @default(false)
+  board_player_state board_player_state?
+  session            badminton_sessions   @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  push_subscriptions push_subscriptions[]
+
+  @@index([session_id], map: "idx_guest_participants_session_id")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model board_games {
+  id                 String             @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  session_id         String             @db.Uuid
+  court_id           String?            @db.Uuid
+  player_ids         String[]           @db.Uuid
+  status             String             @default("queued")
+  queued_at          DateTime?          @default(now()) @db.Timestamptz(6)
+  started_at         DateTime?          @db.Timestamptz(6)
+  completed_at       DateTime?          @db.Timestamptz(6)
+  courts             courts?            @relation(fields: [court_id], references: [id], onUpdate: NoAction)
+  badminton_sessions badminton_sessions @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([court_id], map: "idx_board_games_court_id")
+  @@index([session_id], map: "idx_board_games_session_id")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model board_player_state {
+  id                     String                @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  session_id             String                @db.Uuid
+  session_participant_id String?               @unique @db.Uuid
+  guest_participant_id   String?               @unique @db.Uuid
+  attending              Boolean               @default(false)
+  player_status          String                @default("resting")
+  pinned                 Boolean               @default(false)
+  waiting_since          DateTime?             @db.Timestamptz(6)
+  guest_participants     guest_participants?   @relation(fields: [guest_participant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  badminton_sessions     badminton_sessions    @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  session_participants   session_participants? @relation(fields: [session_participant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([session_id], map: "idx_board_player_state_session_id")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model courts {
+  id                 String             @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  session_id         String             @db.Uuid
+  name               String
+  sort_order         Int                @default(0)
+  created_at         DateTime?          @default(now()) @db.Timestamptz(6)
+  board_games        board_games[]
+  badminton_sessions badminton_sessions @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([session_id], map: "idx_courts_session_id")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model crew_members {
+  id        String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id   String    @db.Uuid
+  crew_id   String    @db.Uuid
+  role      String    @default("MEMBER")
+  joined_at DateTime? @default(now()) @db.Timestamptz(6)
+  crews     crews     @relation(fields: [crew_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users     users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, crew_id])
+  @@index([crew_id], map: "idx_crew_members_crew_id")
+  @@index([user_id], map: "idx_crew_members_user_id")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model crews {
+  id              String         @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name            String
+  description     String
+  category        String
+  profile_image   String?
+  location        String
+  max_members     Int            @default(50)
+  current_members Int            @default(1)
+  creator_id      String         @db.Uuid
+  created_at      DateTime?      @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime?      @default(now()) @db.Timestamptz(6)
+  crew_members    crew_members[]
+  users           users          @relation(fields: [creator_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  meetings        meetings[]
+  messages        messages[]
+
+  @@index([category], map: "idx_crews_category")
+  @@index([location], map: "idx_crews_location")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model games {
+  id                          String             @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  session_id                  String             @db.Uuid
+  court_number                Int
+  team1_id                    String             @db.Uuid
+  team2_id                    String             @db.Uuid
+  status                      String?            @default("in_progress")
+  started_at                  DateTime?          @default(now()) @db.Timestamptz(6)
+  completed_at                DateTime?          @db.Timestamptz(6)
+  badminton_sessions          badminton_sessions @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  teams_games_team1_idToteams teams              @relation("games_team1_idToteams", fields: [team1_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  teams_games_team2_idToteams teams              @relation("games_team2_idToteams", fields: [team2_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([session_id], map: "idx_games_session_id")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model gm_courts {
+  id              String      @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  session_id      String      @db.Uuid
+  name            String
+  position        Int         @default(0)
+  player_ids      Json?
+  game_started_at DateTime?   @db.Timestamptz(6)
+  game_id         String?     @db.Uuid
+  prev_waiting    Json?
+  created_at      DateTime?   @default(now()) @db.Timestamptz(6)
+  gm_sessions     gm_sessions @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([session_id], map: "idx_gm_courts_session_id")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model gm_games {
+  id           String      @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  session_id   String      @db.Uuid
+  player_ids   Json
+  confirmed_at DateTime?   @default(now()) @db.Timestamptz(6)
+  gm_sessions  gm_sessions @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([session_id], map: "idx_gm_games_session_id")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model gm_players {
+  id            String      @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  session_id    String      @db.Uuid
+  name          String
+  gender        String?
+  skill_level   String?
+  age_group     String?
+  status        String      @default("resting")
+  pinned        Boolean     @default(false)
+  attending     Boolean     @default(false)
+  waiting_since DateTime?   @db.Timestamptz(6)
+  created_at    DateTime?   @default(now()) @db.Timestamptz(6)
+  gm_sessions   gm_sessions @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([session_id], map: "idx_gm_players_session_id")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model gm_queue {
+  id          String      @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  session_id  String      @db.Uuid
+  player_ids  Json
+  queued_at   DateTime?   @default(now()) @db.Timestamptz(6)
+  gm_sessions gm_sessions @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([session_id], map: "idx_gm_queue_session_id")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model gm_sessions {
+  id          String       @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  title       String       @default("오늘 운동")
+  access_code String       @unique
+  owner_id    String       @db.Uuid
+  created_at  DateTime?    @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime?    @default(now()) @db.Timestamptz(6)
+  gm_courts   gm_courts[]
+  gm_games    gm_games[]
+  gm_players  gm_players[]
+  gm_queue    gm_queue[]
+  users       users        @relation(fields: [owner_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([access_code], map: "idx_gm_sessions_access_code")
+  @@index([owner_id], map: "idx_gm_sessions_owner_id")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model meeting_participants {
+  id         String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id    String    @db.Uuid
+  meeting_id String    @db.Uuid
+  joined_at  DateTime? @default(now()) @db.Timestamptz(6)
+  meetings   meetings  @relation(fields: [meeting_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users      users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, meeting_id])
+  @@index([meeting_id], map: "idx_meeting_participants_meeting_id")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model meetings {
+  id                   String                 @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  title                String
+  description          String
+  location             String
+  start_date           DateTime               @db.Timestamptz(6)
+  end_date             DateTime               @db.Timestamptz(6)
+  max_participants     Int                    @default(20)
+  current_participants Int                    @default(1)
+  crew_id              String                 @db.Uuid
+  creator_id           String                 @db.Uuid
+  created_at           DateTime?              @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime?              @default(now()) @db.Timestamptz(6)
+  meeting_participants meeting_participants[]
+  users                users                  @relation(fields: [creator_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  crews                crews                  @relation(fields: [crew_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([crew_id], map: "idx_meetings_crew_id")
+  @@index([start_date], map: "idx_meetings_start_date")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model messages {
+  id         String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  content    String
+  sender_id  String    @db.Uuid
+  crew_id    String    @db.Uuid
+  created_at DateTime? @default(now()) @db.Timestamptz(6)
+  crews      crews     @relation(fields: [crew_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users      users     @relation(fields: [sender_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([created_at], map: "idx_messages_created_at")
+  @@index([crew_id], map: "idx_messages_crew_id")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model push_subscriptions {
+  id                     String                @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  session_id             String                @db.Uuid
+  session_participant_id String?               @db.Uuid
+  guest_participant_id   String?               @db.Uuid
+  endpoint               String
+  p256dh                 String
+  auth                   String
+  created_at             DateTime?             @default(now()) @db.Timestamptz(6)
+  guest_participants     guest_participants?   @relation(fields: [guest_participant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  badminton_sessions     badminton_sessions    @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  session_participants   session_participants? @relation(fields: [session_participant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([session_id, endpoint])
+  @@index([session_id], map: "idx_push_subscriptions_session_id")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model session_participant_overrides {
+  id                     String               @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  session_id             String               @db.Uuid
+  session_participant_id String               @unique @db.Uuid
+  name                   String?
+  gender                 String?
+  skill_level            Int?
+  age_group              String?
+  updated_at             DateTime             @default(now()) @db.Timestamptz(6)
+  badminton_sessions     badminton_sessions   @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  session_participants   session_participants @relation(fields: [session_participant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([session_id], map: "idx_session_participant_overrides_session_id")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model team_members {
+  id      String @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  team_id String @db.Uuid
+  user_id String @db.Uuid
+  teams   teams  @relation(fields: [team_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users   users  @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([team_id, user_id])
+  @@index([team_id], map: "idx_team_members_team_id")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model teams {
+  id                          String             @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  session_id                  String             @db.Uuid
+  team_number                 Int
+  court_number                Int?
+  status                      String?            @default("waiting")
+  created_at                  DateTime?          @default(now()) @db.Timestamptz(6)
+  games_games_team1_idToteams games[]            @relation("games_team1_idToteams")
+  games_games_team2_idToteams games[]            @relation("games_team2_idToteams")
+  team_members                team_members[]
+  badminton_sessions          badminton_sessions @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([session_id], map: "idx_teams_session_id")
+}

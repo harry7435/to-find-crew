@@ -8,6 +8,7 @@ import AuthGuard from '@/components/auth/AuthGuard';
 import { ArrowLeft, Calendar, MapPin, Users, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { toast } from 'sonner';
+import { apiFetch } from '@/lib/api-fetch';
 import { recordApiFailure } from '@/lib/monitoring';
 
 interface Session {
@@ -32,7 +33,7 @@ export default function MySessionsPage() {
   useEffect(() => {
     const fetchMySessions = async () => {
       try {
-        const response = await fetch('/api/badminton/sessions/my-sessions').catch((error) => {
+        const response = await apiFetch('/api/badminton/sessions/my-sessions').catch((error) => {
           recordApiFailure('GET', '/api/badminton/sessions/my-sessions', 'network');
           throw error;
         });
