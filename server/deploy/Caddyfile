@@ -1,0 +1,16 @@
+# EC2의 /etc/caddy/Caddyfile. Caddy가 Let's Encrypt 인증서 발급·갱신과 HTTP→HTTPS 리다이렉트를 맡는다.
+# Nest 컨테이너는 127.0.0.1:4000에만 열려 있고(run.sh), 외부 요청은 여기(80/443)로만 들어온다.
+#
+# 실행(서버에서 한 번):
+#   sudo docker run -d --name caddy --restart unless-stopped --network host \
+#     -v /etc/caddy/Caddyfile:/etc/caddy/Caddyfile:ro \
+#     -v caddy_data:/data -v caddy_config:/config \
+#     --log-opt max-size=10m --log-opt max-file=3 \
+#     caddy:2
+# caddy_data 볼륨에 인증서가 있으니 지우지 않는다(지우면 재발급하다 Let's Encrypt 발급 한도에 걸릴 수 있다).
+# 설정을 바꾼 뒤: sudo docker exec caddy caddy reload --config /etc/caddy/Caddyfile
+
+api.to-find-crew.kr {
+	encode gzip
+	reverse_proxy 127.0.0.1:4000
+}

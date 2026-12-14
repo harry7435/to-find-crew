@@ -2,7 +2,7 @@
 
 - `src/app/terms/page.tsx` and `src/app/privacy/page.tsx` are hand-written static documents (shared
   shell: `src/components/legal/LegalLayout.tsx`). They are **not** boilerplate — the privacy policy
-  enumerates the actual collected fields and names every external processor (Supabase, Vercel,
+  enumerates the actual collected fields and names every external processor (Supabase, Vercel, AWS,
   Google, Kakao, Sentry, and browsers' push services) individually, and nothing links them to `supabase-schema.sql`. **When a schema
   change adds a personal-data field that a participant or organizer enters, or a new third-party
   service is integrated, update the policy in the same change.** No lint or test catches the drift;

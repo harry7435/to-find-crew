@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <LegalLayout title="개인정보처리방침" effectiveDate="2026년 12월 9일">
+    <LegalLayout title="개인정보처리방침" effectiveDate="2026년 12월 14일">
       <p>
         To Find Crew(이하 &ldquo;서비스&rdquo;)는 「개인정보 보호법」에 따라 이용자의 개인정보를 보호하고 이와 관련한
         고충을 신속하게 처리할 수 있도록 다음과 같이 개인정보처리방침을 수립·공개합니다.
@@ -123,6 +123,10 @@ export default function PrivacyPage() {
                 <td className="px-3 py-2">서비스 호스팅, 익명 방문 통계 수집</td>
               </tr>
               <tr className="border-b">
+                <td className="px-3 py-2">Amazon Web Services, Inc.</td>
+                <td className="px-3 py-2">API 서버 운영(서비스 요청 처리)</td>
+              </tr>
+              <tr className="border-b">
                 <td className="px-3 py-2">Functional Software, Inc. (Sentry)</td>
                 <td className="px-3 py-2">서비스 오류 기록 수집·분석</td>
               </tr>
@@ -142,8 +146,8 @@ export default function PrivacyPage() {
           </table>
         </div>
         <p className="mt-2">
-          위 수탁자 중 일부는 국외(미국)에 서버를 두고 있으며, 위탁 목적 달성에 필요한 범위 내에서만 개인정보를
-          처리합니다.
+          위 수탁자 중 일부는 국외(미국, 싱가포르)에 서버를 두고 있으며, 위탁 목적 달성에 필요한 범위 내에서만
+          개인정보를 처리합니다.
         </p>
       </LegalSection>
 
