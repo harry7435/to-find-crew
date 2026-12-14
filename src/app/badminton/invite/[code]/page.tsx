@@ -15,7 +15,6 @@ import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
 import { addFavoriteSessionId } from '@/utils/guestFavorites';
 import { setLoginReturnTo } from '@/utils/loginReturn';
-import { hasAnsweredLinkStep, markLinkStepAnswered } from '@/utils/linkStepAnswered';
 import LinkGuestStep, { type LinkableGuest } from '@/components/badminton/LinkGuestStep';
 
 export default function InvitePage() {
@@ -28,8 +27,8 @@ export default function InvitePage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isJoining, setIsJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // 로그인 참가 직후, 운영진이 미리 등록한 명단 중 본인을 고르는 단계(있을 때만)
-  const [linkStep, setLinkStep] = useState<{ sessionId: string; guests: LinkableGuest[] } | null>(null);
+  // 로그인 참가 전에, 운영진이 미리 등록한 명단 중 본인을 고르는 단계(명단이 있을 때만)
+  const [linkGuests, setLinkGuests] = useState<LinkableGuest[] | null>(null);
 
   // 게스트 정보 입력 폼
   const [guestInfo, setGuestInfo] = useState({
@@ -125,7 +124,8 @@ export default function InvitePage() {
     }
   };
 
-  const handleAuthenticatedJoin = async () => {
+  // 실제 참가 호출. linkGuestId가 있으면 같은 요청 안에서 "이 등록 명단이 나" 연결 요청도 남긴다(합치기는 운영진 승인).
+  const joinAsUser = async (linkGuestId: string | null) => {
     setIsJoining(true);
     try {
       const response = await fetch('/api/badminton/sessions/join', {
@@ -135,6 +135,7 @@ export default function InvitePage() {
         },
         body: JSON.stringify({
           access_code: accessCode.toUpperCase(),
+          ...(linkGuestId ? { link_guest_participant_id: linkGuestId } : {}),
         }),
       }).catch((error) => {
         recordApiFailure('POST', '/api/badminton/sessions/join', 'network');
@@ -148,33 +149,15 @@ export default function InvitePage() {
         throw new Error(result.error || 'Failed to join session');
       }
 
-      toast.success('번개 모임에 참가했습니다!');
-
-      // 이 세션에서 아직 답하지 않았고 대기 중인 요청도 없으면, 등록 명단 중 본인이 있는지 묻는다(자동으로 합치지 않는다).
-      // 이미 참가한 경우(already_joined)도 묻는다: 명단 화면에서 새로고침하고 다시 누른 사람도 답할 기회가 있어야 한다.
-      const sessionId: string = result.session.id;
-      if (user && !hasAnsweredLinkStep(sessionId)) {
-        const [guestsResult, pendingResult] = await Promise.all([
-          supabase
-            .from('guest_participants')
-            .select('id, name, gender, skill_level')
-            .eq('session_id', sessionId)
-            .order('name', { ascending: true }),
-          // 운영진에게는 세션의 요청이 전부 보이므로 내 요청만 고른다.
-          supabase
-            .from('participant_link_requests')
-            .select('id, session_participant:session_participants!inner(user_id)')
-            .eq('session_id', sessionId)
-            .eq('session_participant.user_id', user.id)
-            .limit(1),
-        ]);
-        if (guestsResult.error || pendingResult.error) {
-          reportError('연결할 등록 명단 조회에 실패했습니다', guestsResult.error ?? pendingResult.error, { sessionId });
-        } else if (guestsResult.data.length > 0 && pendingResult.data.length === 0) {
-          // 계정 이름이 별명인 경우가 많아 이름이 같은지와 상관없이 명단 전체를 보여준다(합치기는 운영진 승인).
-          setLinkStep({ sessionId, guests: guestsResult.data });
-          return;
-        }
+      if (result.link_request_failed) {
+        // 참가는 끝났고 요청만 실패했다. 운영진이 보드에서 중복을 정리할 수 있다.
+        toast.warning('참가했지만 운영진에게 연결 요청을 보내지 못했어요', {
+          description: '운영진에게 직접 말씀해 주세요',
+        });
+      } else if (linkGuestId && !result.already_joined) {
+        toast.success('번개 모임에 참가했습니다!', { description: '운영진이 확인하면 등록 명단과 합쳐져요' });
+      } else {
+        toast.success('번개 모임에 참가했습니다!');
       }
       router.push(`/badminton/${result.session.id}`);
     } catch (error) {
@@ -185,6 +168,30 @@ export default function InvitePage() {
     } finally {
       setIsJoining(false);
     }
+  };
+
+  // 참가 버튼: 아직 참가자가 아니고 운영진이 등록한 명단이 있으면, 참가자로 추가하기 *전에* 명단 중 본인이 있는지 묻는다.
+  // 묻는 동안에는 서버에 아무것도 쓰지 않으므로 새로고침해도 다음에 다시 묻는다.
+  const handleAuthenticatedJoin = async () => {
+    if (!session || !user) return;
+    const alreadyParticipant = session.session_participants?.some((p) => p.user_id === user.id);
+    if (!alreadyParticipant) {
+      setIsJoining(true);
+      const { data: guests, error: guestsError } = await supabase
+        .from('guest_participants')
+        .select('id, name, gender, skill_level')
+        .eq('session_id', session.id)
+        .order('name', { ascending: true });
+      setIsJoining(false);
+      if (guestsError) {
+        reportError('연결할 등록 명단 조회에 실패했습니다', guestsError, { sessionId: session.id });
+      } else if (guests.length > 0) {
+        // 계정 이름이 별명인 경우가 많아 이름이 같은지와 상관없이 명단 전체를 보여준다.
+        setLinkGuests(guests);
+        return;
+      }
+    }
+    await joinAsUser(null);
   };
 
   // 로그인 후 이 초대 페이지로 돌아와 로그인 참가를 이어서 하게 한다.
@@ -276,15 +283,14 @@ export default function InvitePage() {
           <CardTitle>번개 모임 참가</CardTitle>
         </CardHeader>
         <CardContent>
-          {linkStep ? (
+          {linkGuests ? (
             <LinkGuestStep
-              sessionId={linkStep.sessionId}
-              guests={linkStep.guests}
+              guests={linkGuests}
               myName={profile?.name}
-              onDone={(answered) => {
-                if (answered) markLinkStepAnswered(linkStep.sessionId);
-                router.push(`/badminton/${linkStep.sessionId}`);
-              }}
+              isJoining={isJoining}
+              onConfirm={(guestId) => joinAsUser(guestId)}
+              onNotInList={() => joinAsUser(null)}
+              onBack={() => setLinkGuests(null)}
             />
           ) : user ? (
             <div className="space-y-4">
@@ -295,9 +301,6 @@ export default function InvitePage() {
               <Button onClick={handleViewWithoutJoining} disabled={isJoining} variant="outline" className="w-full">
                 인원 추가 없이 보기만 하기
               </Button>
-              <p className="text-xs text-gray-500 text-center">
-                운영진이 이미 내 이름으로 인원을 등록해뒀다면, 인원을 추가하지 않고 들어가면 중복 등록을 피할 수 있어요.
-              </p>
             </div>
           ) : (
             <form onSubmit={handleGuestJoin} className="space-y-4">
