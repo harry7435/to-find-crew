@@ -36,7 +36,12 @@
   failed reconnect), so reporting each one flooded Sentry. Those only add a `realtime` breadcrumb
   (client `beforeBreadcrumb` drops only `console`, so they pass) and arm a 60s timer, cleared by
   `SUBSCRIBED`; if it fires while `document.visibilityState === 'visible'` one `Realtime not recovered`
-  warning is sent (hidden tabs re-arm instead). `CHANNEL_ERROR` with `err` (server join rejection,
+  warning is sent (hidden tabs re-arm instead). The timer also re-arms instead of reporting when it
+  ran more than 5s late, and restarts on `visibilitychange` → visible: a locked phone or sleeping
+  laptop freezes JS entirely, so the overdue timer fires the instant the screen comes back, before
+  realtime-js has had a chance to reconnect. Before this, every phone unlock after a minute+ produced
+  a `Realtime not recovered` event (Sentry breadcrumbs showed the report 10–25ms after the resume-time
+  `CHANNEL_ERROR`, with a 30+ minute gap before it). `CHANNEL_ERROR` with `err` (server join rejection,
   bindings mismatch — no auto-rejoin) is a real bug and reports immediately as `Realtime join failed`.
   Each reporter reports at most once until the next `SUBSCRIBED`. Adding it to `useBoardSpectator` is
   fine — it is read-only reporting, not a shared write path (see `spectator-board-duplication.md`).
