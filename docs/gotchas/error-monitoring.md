@@ -41,8 +41,15 @@
   laptop freezes JS entirely, so the overdue timer fires the instant the screen comes back, before
   realtime-js has had a chance to reconnect. Before this, every phone unlock after a minute+ produced
   a `Realtime not recovered` event (Sentry breadcrumbs showed the report 10–25ms after the resume-time
-  `CHANNEL_ERROR`, with a 30+ minute gap before it). `CHANNEL_ERROR` with `err` (server join rejection,
-  bindings mismatch — no auto-rejoin) is a real bug and reports immediately as `Realtime join failed`.
+  `CHANNEL_ERROR`, with a 30+ minute gap before it). `CHANNEL_ERROR` with `err` (server join rejection)
+  goes through the same 60s timer and reports as `Realtime join failed` only if still unrecovered:
+  realtime-js 2.x *does* retry a rejected join (`joinPush` `error` → `rejoinTimer`), and the one
+  observed case was a rejection right after a phone unlock, when the rejoin raced the access-token
+  refresh. Only the bindings mismatch calls `unsubscribe()` and never retries; the timer still catches
+  it 60s later. The raw message goes in the `realtimeError` extra, but Sentry's server-side scrubbing
+  showed it as `[Filtered]`, so `classifyRealtimeError` also sets a `realtimeErrorKind` tag
+  (`token_expired`/`bindings_mismatch`/`rate_limited`/`unauthorized`/`other`) and the breadcrumb
+  carries only that kind.
   Each reporter reports at most once until the next `SUBSCRIBED`. Adding it to `useBoardSpectator` is
   fine — it is read-only reporting, not a shared write path (see `spectator-board-duplication.md`).
 - Privacy relies on settings outside the code: all three inits set
