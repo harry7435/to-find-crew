@@ -201,6 +201,37 @@ test('기록·초기화 시트가 바 위에 뜨고 버튼을 누를 수 있다'
   await page.getByRole('button', { name: '참석 전체 해제' }).click({ trial: true });
 });
 
+test('[모임 마무리]는 참석 해제와 게임 기록 삭제를 한 번에 한다', async ({ page }, testInfo) => {
+  await registerPlayers(page, ['가', '나', '다', '라']);
+  await gotoTab(page, testInfo, '코트');
+  await addCourt(page);
+  await gotoTab(page, testInfo, '팀뽑기');
+  await page.getByRole('button', { name: '랜덤 뽑기 🎲' }).click();
+  await page.getByRole('button', { name: '확정' }).filter({ visible: true }).first().click();
+  await gotoTab(page, testInfo, '대기');
+  await page
+    .getByRole('button', { name: /코트 1/ })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await gotoTab(page, testInfo, '코트');
+  await page.getByRole('button', { name: '게임 종료' }).first().click();
+  await page.getByRole('button', { name: '종료', exact: true }).click();
+  await gotoTab(page, testInfo, '인원');
+
+  // 전제: 4명 참석, 게임 기록 1건
+  await expect(page.getByRole('button', { name: '참석 4', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '게임 기록 · 초기화' }).click();
+  await expect(page.getByText('게임 기록 (1) · 초기화')).toBeVisible();
+
+  await page.getByRole('button', { name: '모임 마무리 (참석 해제 + 기록 초기화)' }).click();
+  await page.getByRole('button', { name: '마무리', exact: true }).click();
+
+  await expect(page.getByText('게임 기록 (0) · 초기화')).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('button', { name: '미참석 4', exact: true })).toBeVisible();
+});
+
 test('데스크톱: 하단 탭 바 없음, 섹션 모두 보임', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop');
   await expect(page.getByRole('tablist', { name: '화면 섹션' })).toBeHidden();

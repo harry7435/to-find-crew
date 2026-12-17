@@ -474,6 +474,33 @@ export default function GameManagerPage() {
     }
   }, [players, setAttendingBulk, confirm, resetPick]);
 
+  // 하루 모임을 마칠 때 보통 함께 돌리는 참석 전체 해제 + 게임 기록 삭제를 한 번에 한다.
+  // 참석 해제가 대상 선수의 waitingSince를 이미 비우므로 대기 시간 초기화는 따로 하지 않는다.
+  const handleWrapUpDay = useCallback(async () => {
+    const hasAttending = players.some((p) => p.attending);
+    const hasGames = games.length > 0;
+    if (!hasAttending && !hasGames) {
+      toast.error('참석 처리된 선수도, 게임 기록도 없습니다');
+      return;
+    }
+    if (
+      await confirm({
+        title: '오늘 모임을 마무리하시겠습니까?',
+        description:
+          '모든 선수의 참석을 해제하고 게임 기록을 삭제합니다. 게임중이거나 대기열에 있는 선수는 참석이 유지됩니다',
+        confirmText: '마무리',
+        variant: 'destructive',
+      })
+    ) {
+      if (hasAttending) {
+        setAttendingBulk([]);
+        resetPick();
+      }
+      if (hasGames) resetGames();
+      toast.success('참석 해제와 게임 기록 초기화를 마쳤습니다');
+    }
+  }, [players, games.length, setAttendingBulk, resetGames, confirm, resetPick]);
+
   if (isLoading) {
     return (
       <div className="container mx-auto px-4 py-8">
@@ -753,6 +780,9 @@ export default function GameManagerPage() {
           <div className="shrink-0 px-4 pb-6 border-t pt-4">
             <h3 className="text-sm font-medium mb-2">초기화</h3>
             <div className="grid grid-cols-2 gap-2">
+              <Button onClick={handleWrapUpDay} variant="destructive" size="sm" className="col-span-2">
+                모임 마무리 (참석 해제 + 기록 초기화)
+              </Button>
               <Button onClick={handleResetPlayerStates} variant="secondary" size="sm">
                 상태 초기화
               </Button>
@@ -767,8 +797,8 @@ export default function GameManagerPage() {
               </Button>
             </div>
             <p className="text-xs text-gray-500 mt-2">
-              ⚠️ 상태 초기화: 휴식·필수포함·준비완료 해제 | 참석 해제: 오늘 참석 전원 off | 게임/선수 초기화: 되돌릴 수
-              없음
+              ⚠️ 모임 마무리: 참석 해제 + 게임 기록 삭제 | 상태 초기화: 휴식·필수포함·준비완료 해제 | 참석 해제: 오늘
+              참석 전원 off | 게임/선수 초기화: 되돌릴 수 없음
             </p>
           </div>
         </SheetContent>
