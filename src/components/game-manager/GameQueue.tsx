@@ -174,7 +174,8 @@ export default function GameQueue({
                           size="sm"
                           onClick={() => onAssignCourt(item.id, court.id)}
                           className="h-7 text-xs"
-                          disabled={assigning !== null}
+                          // 이 항목을 옮기는 중에 배정하면 이동 UPDATE가 0행이 되어 엉뚱한 실패 알림이 뜬다
+                          disabled={assigning !== null || moving === item.id}
                         >
                           {isThisButton ? (
                             '배정 중…'

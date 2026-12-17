@@ -40,6 +40,7 @@ export default function PlayerAddModal({ isOpen, onClose, onAddPlayer, showOneTi
   const [staged, setStaged] = useState<StagedPlayer[]>([]);
   const [hasPending, setHasPending] = useState(false);
   const [isRegistering, setIsRegistering] = useState(false);
+  const registeringRef = useRef(false);
 
   // 닫히면(다시 열 때 이전 목록이 남지 않도록) 목록을 비운다.
   useEffect(() => {
@@ -55,9 +56,11 @@ export default function PlayerAddModal({ isOpen, onClose, onAddPlayer, showOneTi
 
   const handleOpenChange = async (open: boolean) => {
     if (open || isRegistering) return;
-    if (staged.length > 0) {
+    // 아래 등록 버튼과 같은 기준(목록 + 이름칸에 입력만 한 사람)으로 묻는다.
+    const unsaved = staged.length + (hasPending ? 1 : 0);
+    if (unsaved > 0) {
       const ok = await confirm({
-        title: `입력한 ${staged.length}명을 등록하지 않고 닫을까요?`,
+        title: `입력한 ${unsaved}명을 등록하지 않고 닫을까요?`,
         confirmText: '닫기',
         cancelText: '계속 입력',
         variant: 'destructive',
@@ -68,6 +71,18 @@ export default function PlayerAddModal({ isOpen, onClose, onAddPlayer, showOneTi
   };
 
   const handleRegister = async () => {
+    // takePending의 검증을 기다리는 동안엔 isRegistering이 아직 false라 버튼이 잠기지 않는다.
+    // 그 사이 두 번째 클릭이 목록 전체를 한 번 더 등록하지 않도록 ref로 막는다.
+    if (registeringRef.current) return;
+    registeringRef.current = true;
+    try {
+      await registerAll();
+    } finally {
+      registeringRef.current = false;
+    }
+  };
+
+  const registerAll = async () => {
     const list = [...staged];
     const pending = await formRef.current?.takePending();
     if (pending === false) return;

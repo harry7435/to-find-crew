@@ -636,6 +636,9 @@ export function useBoardRealtime(sessionId: string) {
 
   // 대기 순서는 board_games.queued_at 정렬 키로 정한다. 맞바꾸기(행 2개 UPDATE)는 중간에 끊기면
   // 두 행의 시각이 같아지는 상태가 남을 수 있어, 움직이는 행 하나만 이웃 사이 시각으로 옮긴다(원자적).
+  // 같은 두 이웃 사이로 여러 번 옮기면 매번 간격이 절반이 되어 언젠가 ms 단위로 끼울 자리가 없어진다
+  // (2분 간격이면 약 17번). 다시 눌러도 결과가 같으므로 재시도 대신 우회 방법을 안내한다.
+  const GAP_EXHAUSTED_MESSAGE = '이 자리로는 더 옮길 수 없어요. 대기를 취소하고 다시 넣어주세요';
   const moveQueueItem = useCallback(
     async (queueItemId: string, direction: 'up' | 'down'): Promise<boolean> => {
       const times = queue.map((q) => new Date(q.queuedAt).getTime());
@@ -651,7 +654,7 @@ export function useBoardRealtime(sessionId: string) {
         const lo = i - 2 >= 0 ? times[i - 2] : hi - 60_000;
         target = Math.floor((lo + hi) / 2);
         if (!(target > lo && target < hi)) {
-          return fail('순서를 바꾸지 못했습니다. 다시 시도해주세요');
+          return fail(GAP_EXHAUSTED_MESSAGE);
         }
       } else if (i + 2 < queue.length) {
         // queue[i+1] 뒤, queue[i+2] 앞.
@@ -659,7 +662,7 @@ export function useBoardRealtime(sessionId: string) {
         const hi = times[i + 2];
         target = Math.floor((lo + hi) / 2);
         if (!(target > lo && target < hi)) {
-          return fail('순서를 바꾸지 못했습니다. 다시 시도해주세요');
+          return fail(GAP_EXHAUSTED_MESSAGE);
         }
       } else {
         // 맨 아래로: queue[i+1]과 현재 시각의 중간. 미래로 가면 새로 쌓이는 게임이 앞서므로 현재를 넘기지 않는다.

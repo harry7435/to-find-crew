@@ -14,7 +14,6 @@ export async function registerPlayers(page: Page, names: string[], genders: ('ma
   await dialog.getByRole('button', { name: `${names.length}명 등록` }).click();
   await expect(page.getByText(`${names.length}명을 등록했어요`)).toBeVisible();
   await expect(dialog).toBeHidden();
-  await expect(dialog).toBeHidden();
 }
 
 /** 코트 1개를 기본 이름으로 추가한다. */
