@@ -26,6 +26,40 @@ test('빈 목록에서 [선수 등록]으로 등록 모달이 열린다', async 
   await expect(dialog.locator('#player-name')).toBeVisible();
 });
 
+test('여러 명을 목록에 모은 뒤 빼고 한 번에 등록한다', async ({ page }) => {
+  const hint = page.getByText("'선수 등록' 버튼으로 오늘 온 사람을 추가하세요");
+  await page.getByRole('button', { name: '선수 등록' }).filter({ visible: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  for (const name of ['가', '나', '다']) {
+    await dialog.locator('#player-name').fill(name);
+    await dialog.getByRole('button', { name: '추가', exact: true }).click();
+  }
+  // 전제: 아직 아무도 등록되지 않았다(빈 인원 풀 안내가 그대로 보인다)
+  await expect(hint).toBeVisible();
+  await expect(dialog.getByText('등록할 선수 3명')).toBeVisible();
+  await dialog.getByRole('button', { name: '나 빼기' }).click();
+  await expect(dialog.getByText('등록할 선수 2명')).toBeVisible();
+  await dialog.getByRole('button', { name: '2명 등록' }).click();
+  await expect(page.getByText('2명을 등록했어요')).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(pool(page).getByText('가', { exact: true })).toBeVisible();
+  await expect(pool(page).getByText('다', { exact: true })).toBeVisible();
+  await expect(pool(page).getByText('나', { exact: true })).toHaveCount(0);
+});
+
+test('이름만 입력하고 추가하지 않은 선수도 등록 때 함께 들어간다', async ({ page }) => {
+  await page.getByRole('button', { name: '선수 등록' }).filter({ visible: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.locator('#player-name').fill('가');
+  await dialog.getByRole('button', { name: '추가', exact: true }).click();
+  await dialog.locator('#player-name').fill('나');
+  await expect(dialog.getByText('등록할 선수 1명')).toBeVisible();
+  await dialog.getByRole('button', { name: '2명 등록' }).click();
+  await expect(page.getByText('2명을 등록했어요')).toBeVisible();
+  await expect(pool(page).getByText('가', { exact: true })).toBeVisible();
+  await expect(pool(page).getByText('나', { exact: true })).toBeVisible();
+});
+
 test('등록한 선수는 바로 참석이고 랜덤 뽑기가 켜진다', async ({ page }, testInfo) => {
   await registerPlayers(page, ['가', '나', '다', '라']);
   await expect(page.getByRole('button', { name: '참석 4' })).toBeVisible();
@@ -199,6 +233,37 @@ test('기록·초기화 시트가 바 위에 뜨고 버튼을 누를 수 있다'
   await page.getByRole('button', { name: '게임 기록 · 초기화' }).click();
   await expect(page.getByRole('button', { name: '참석 전체 해제' })).toBeVisible();
   await page.getByRole('button', { name: '참석 전체 해제' }).click({ trial: true });
+});
+
+test('[모임 마무리]는 참석 해제와 게임 기록 삭제를 한 번에 한다', async ({ page }, testInfo) => {
+  await registerPlayers(page, ['가', '나', '다', '라']);
+  await gotoTab(page, testInfo, '코트');
+  await addCourt(page);
+  await gotoTab(page, testInfo, '팀뽑기');
+  await page.getByRole('button', { name: '랜덤 뽑기 🎲' }).click();
+  await page.getByRole('button', { name: '확정' }).filter({ visible: true }).first().click();
+  await gotoTab(page, testInfo, '대기');
+  await page
+    .getByRole('button', { name: /코트 1/ })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await gotoTab(page, testInfo, '코트');
+  await page.getByRole('button', { name: '게임 종료' }).first().click();
+  await page.getByRole('button', { name: '종료', exact: true }).click();
+  await gotoTab(page, testInfo, '인원');
+
+  // 전제: 4명 참석, 게임 기록 1건
+  await expect(page.getByRole('button', { name: '참석 4', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '게임 기록 · 초기화' }).click();
+  await expect(page.getByText('게임 기록 (1) · 초기화')).toBeVisible();
+
+  await page.getByRole('button', { name: '모임 마무리 (참석 해제 + 기록 초기화)' }).click();
+  await page.getByRole('button', { name: '마무리', exact: true }).click();
+
+  await expect(page.getByText('게임 기록 (0) · 초기화')).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('button', { name: '미참석 4', exact: true })).toBeVisible();
 });
 
 test('데스크톱: 하단 탭 바 없음, 섹션 모두 보임', async ({ page }, testInfo) => {
@@ -581,4 +646,49 @@ test.describe('인원 풀 카드 다중 선택', () => {
     await expect(card).toBeHidden();
     await expect(pool(page).getByRole('checkbox', { name: '나' })).toBeVisible();
   });
+});
+
+test('대기열 항목을 위/아래로 옮기면 순서가 바뀌고, 맨 위·맨 아래 항목은 해당 방향이 잠긴다', async ({
+  page,
+}, testInfo) => {
+  await registerPlayers(page, ['가', '나', '다', '라', '마', '바', '사', '아', '자', '차', '카', '타']);
+  for (let i = 0; i < 3; i++) {
+    await gotoTab(page, testInfo, '팀뽑기');
+    await page.getByRole('button', { name: '랜덤 뽑기 🎲' }).click();
+    await page.getByRole('button', { name: '확정' }).click();
+    await expect(page.getByText(`대기열 ${i + 1}번째로 추가했어요`)).toBeVisible();
+  }
+  await gotoTab(page, testInfo, '대기');
+
+  // 이동 버튼이 있는 카드가 곧 대기열 항목이다
+  const cards = page.locator('div.border-purple-200').filter({ has: page.getByRole('button', { name: '위로 이동' }) });
+  const orderOf = async () => {
+    const texts: string[] = [];
+    for (const card of await cards.all()) texts.push((await card.textContent()) ?? '');
+    // 번호 배지(1,2,3)와 대기 시간 배지는 제외하고 선수 이름 구성만 비교한다
+    return texts.map((t) => t.replace(/\d+|최장.*?(분|방금|시간)|게임중.*/g, '').trim());
+  };
+
+  // 전제: 3개가 쌓였고 서로 다른 팀이다
+  await expect(cards).toHaveCount(3);
+  const [a, b, c] = await orderOf();
+  expect(new Set([a, b, c]).size).toBe(3);
+  await expect(cards.nth(0).getByRole('button', { name: '위로 이동' })).toBeDisabled();
+  await expect(cards.nth(0).getByRole('button', { name: '아래로 이동' })).toBeEnabled();
+  await expect(cards.nth(2).getByRole('button', { name: '아래로 이동' })).toBeDisabled();
+  await expect(cards.nth(2).getByRole('button', { name: '위로 이동' })).toBeEnabled();
+
+  // 2번째를 위로 → b, a, c
+  await cards.nth(1).getByRole('button', { name: '위로 이동' }).click();
+  await expect.poll(orderOf).toEqual([b, a, c]);
+  // 1번째(b)를 아래로 → a, b, c
+  await cards.nth(0).getByRole('button', { name: '아래로 이동' }).click();
+  await expect.poll(orderOf).toEqual([a, b, c]);
+  // 1번째(a)를 아래로 두 번 → b, c, a, 그리고 마지막 항목은 아래로 이동이 잠긴다
+  await cards.nth(0).getByRole('button', { name: '아래로 이동' }).click();
+  await expect.poll(orderOf).toEqual([b, a, c]);
+  await cards.nth(1).getByRole('button', { name: '아래로 이동' }).click();
+  await expect.poll(orderOf).toEqual([b, c, a]);
+  await expect(cards.nth(2).getByRole('button', { name: '아래로 이동' })).toBeDisabled();
+  await expect(cards.nth(0).getByRole('button', { name: '위로 이동' })).toBeDisabled();
 });

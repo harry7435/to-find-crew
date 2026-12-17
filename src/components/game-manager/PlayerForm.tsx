@@ -1,5 +1,6 @@
 'use client';
 
+import { forwardRef, useEffect, useImperativeHandle } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -18,19 +19,37 @@ const playerSchema = z.object({
 
 type PlayerFormData = z.infer<typeof playerSchema>;
 
+export type StagedPlayerData = Omit<Player, 'id' | 'status' | 'attending' | 'waitingSince'>;
+
+export interface PlayerFormHandle {
+  /**
+   * 이름칸에 입력만 하고 [추가]를 누르지 않은 선수를 꺼낸다.
+   * 이름칸이 비었으면 null, 검증에 실패하면(오류 문구를 띄운 채) false, 아니면 선수 데이터를 돌려주고 폼을 비운다.
+   */
+  takePending: () => Promise<StagedPlayerData | null | false>;
+}
+
 interface PlayerFormProps {
-  onAddPlayer: (player: Omit<Player, 'id' | 'status'>) => void;
+  onStagePlayer: (player: StagedPlayerData) => void;
+  /** 이름칸에 값이 있는지(= 아직 추가하지 않은 입력이 있는지) 알린다. */
+  onPendingChange?: (hasPending: boolean) => void;
   isDisabled?: boolean;
   // 실시간 보드에서만 켠다. /game-manager(localStorage)에는 1회성 개념이 없다.
   showOneTime?: boolean;
 }
 
-export default function PlayerForm({ onAddPlayer, isDisabled = false, showOneTime = false }: PlayerFormProps) {
+const PlayerForm = forwardRef<PlayerFormHandle, PlayerFormProps>(function PlayerForm(
+  { onStagePlayer, onPendingChange, isDisabled = false, showOneTime = false },
+  ref,
+) {
   const {
     register,
     handleSubmit,
     formState: { errors },
     reset,
+    watch,
+    getValues,
+    trigger,
   } = useForm<PlayerFormData>({
     resolver: zodResolver(playerSchema),
     defaultValues: {
@@ -41,36 +60,39 @@ export default function PlayerForm({ onAddPlayer, isDisabled = false, showOneTim
     },
   });
 
-  const onSubmit = (data: PlayerFormData) => {
-    // Remove empty string values
-    const playerData: Omit<Player, 'id' | 'status'> = {
-      name: data.name,
-    };
-
-    if (data.gender && data.gender !== '') {
-      playerData.gender = data.gender as 'male' | 'female';
-    }
-
-    if (data.skillLevel && data.skillLevel !== '') {
-      playerData.skillLevel = data.skillLevel as 'S' | 'A' | 'B' | 'C' | 'D' | 'E';
-    }
-
-    if (data.ageGroup && data.ageGroup !== '') {
-      playerData.ageGroup = data.ageGroup as '10s' | '20s' | '30s' | '40s' | '50s' | '60s+';
-    }
-
-    if (showOneTime && data.isOneTime) {
-      playerData.isOneTime = true;
-    }
-
-    onAddPlayer(playerData);
-    reset();
-    // Focus on name input after submission
-    const nameInput = document.getElementById('player-name') as HTMLInputElement;
-    if (nameInput) {
-      nameInput.focus();
-    }
+  const toPlayerData = (data: PlayerFormData): StagedPlayerData => {
+    const playerData: StagedPlayerData = { name: data.name };
+    if (data.gender) playerData.gender = data.gender as 'male' | 'female';
+    if (data.skillLevel) playerData.skillLevel = data.skillLevel as 'S' | 'A' | 'B' | 'C' | 'D' | 'E';
+    if (data.ageGroup) playerData.ageGroup = data.ageGroup as '10s' | '20s' | '30s' | '40s' | '50s' | '60s+';
+    if (showOneTime && data.isOneTime) playerData.isOneTime = true;
+    return playerData;
   };
+
+  // 1회성 체크는 연달아 추가할 때 유지하고, 나머지 칸은 비운다.
+  const resetKeepingOneTime = (isOneTime: boolean | undefined) =>
+    reset({ name: '', gender: undefined, skillLevel: undefined, ageGroup: undefined, isOneTime: !!isOneTime });
+
+  const onSubmit = (data: PlayerFormData) => {
+    onStagePlayer(toPlayerData(data));
+    resetKeepingOneTime(data.isOneTime);
+    document.getElementById('player-name')?.focus();
+  };
+
+  useImperativeHandle(ref, () => ({
+    takePending: async () => {
+      if (!getValues('name')) return null;
+      if (!(await trigger())) return false;
+      const data = getValues();
+      resetKeepingOneTime(data.isOneTime);
+      return toPlayerData(data);
+    },
+  }));
+
+  const hasPending = !!watch('name');
+  useEffect(() => {
+    onPendingChange?.(hasPending);
+  }, [hasPending, onPendingChange]);
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">
@@ -154,8 +176,10 @@ export default function PlayerForm({ onAddPlayer, isDisabled = false, showOneTim
       )}
 
       <Button type="submit" disabled={isDisabled} className="w-full md:w-auto">
-        등록
+        추가
       </Button>
     </form>
   );
-}
+});
+
+export default PlayerForm;

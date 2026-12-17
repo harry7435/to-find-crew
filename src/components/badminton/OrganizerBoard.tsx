@@ -65,6 +65,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     renameCourt,
     enqueueGame,
     removeFromQueue,
+    moveQueueItem,
     assignQueueToCourt,
     endCourtGame,
     cancelCourtGame,
@@ -100,6 +101,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
   // 확정 요청 중에는 뽑은 4명을 화면에 남겨 두고 버튼만 잠근다. 예전처럼 먼저 비우면
   // 응답이 올 때까지 팀이 화면 어디에도 없는 공백이 생겨 "어디 갔지?"가 된다.
   const [isSubmittingGame, setIsSubmittingGame] = useState(false);
+  const [moving, setMoving] = useState<string | null>(null);
   const [assigning, setAssigning] = useState<{ queueItemId: string; courtId: string } | null>(null);
   const queueArrival = useArrivalHighlight();
   const courtArrival = useArrivalHighlight();
@@ -169,11 +171,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
   }, [attendingIdsKey, isLoading, pruneReady]);
 
   const handleAddPlayer = useCallback(
-    async (playerData: Omit<Player, 'id' | 'status' | 'attending' | 'waitingSince'>) => {
-      if (await addPlayer(playerData)) {
-        toast.success(`${playerData.name} 선수를 등록했어요`);
-      }
-    },
+    (playerData: Omit<Player, 'id' | 'status' | 'attending' | 'waitingSince'>) => addPlayer(playerData),
     [addPlayer],
   );
 
@@ -215,6 +213,19 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
       }
     },
     [assigning, assignQueueToCourt, courts, flashCourt],
+  );
+
+  const handleMoveQueueItem = useCallback(
+    async (queueItemId: string, direction: 'up' | 'down') => {
+      if (moving) return;
+      setMoving(queueItemId);
+      try {
+        await moveQueueItem(queueItemId, direction);
+      } finally {
+        setMoving(null);
+      }
+    },
+    [moving, moveQueueItem],
   );
 
   const handleRemoveFromQueue = useCallback(
@@ -486,6 +497,36 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     }
   }, [players, setAttendingBulk, confirm, resetPick]);
 
+  // 하루 모임을 마칠 때 보통 함께 돌리는 두 초기화(참석 전체 해제 + 게임 기록 삭제)를 한 번에 한다.
+  // 대기 시간 초기화는 부르지 않는다. 참석 해제가 대상 선수의 waiting_since를 이미 비우고,
+  // 둘을 동시에 돌리면 같은 행의 waiting_since를 서로 다른 값으로 쓰는 경쟁이 생긴다.
+  const handleWrapUpDay = useCallback(async () => {
+    const hasAttending = players.some((p) => p.attending);
+    const hasGames = games.length > 0;
+    if (!hasAttending && !hasGames) {
+      toast.error('참석 처리된 선수도, 게임 기록도 없습니다');
+      return;
+    }
+    if (
+      await confirm({
+        title: '오늘 모임을 마무리하시겠습니까?',
+        description:
+          '모든 선수의 참석을 해제하고 게임 기록을 삭제합니다. 게임중이거나 대기열에 있는 선수는 참석이 유지됩니다',
+        confirmText: '마무리',
+        variant: 'destructive',
+      })
+    ) {
+      if (hasAttending) resetPick();
+      const [attendanceReset, gamesReset] = await Promise.all([
+        hasAttending ? setAttendingBulk([]) : Promise.resolve(true),
+        hasGames ? resetGames() : Promise.resolve(true),
+      ]);
+      if (attendanceReset && gamesReset) {
+        toast.success('참석 해제와 게임 기록 초기화를 마쳤습니다');
+      }
+    }
+  }, [players, games.length, setAttendingBulk, resetGames, confirm, resetPick]);
+
   const handleResetWaitingTimes = useCallback(async () => {
     if (!players.some((p) => p.status === 'active')) {
       toast.error('대기 중인 선수가 없습니다');
@@ -678,6 +719,8 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 players={players}
                 onAssignCourt={handleAssignQueueToCourt}
                 onRemove={handleRemoveFromQueue}
+                onMove={handleMoveQueueItem}
+                moving={moving}
                 assigning={assigning}
                 highlight={queueArrival.arrival}
               />
@@ -699,6 +742,9 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
           <div className="shrink-0 px-4 pb-6 border-t pt-4">
             <h3 className="text-sm font-medium mb-2">초기화</h3>
             <div className="grid grid-cols-1 gap-2">
+              <Button onClick={handleWrapUpDay} variant="destructive" size="sm">
+                모임 마무리 (참석 해제 + 기록 초기화)
+              </Button>
               <Button onClick={handleResetWaitingTimes} variant="secondary" size="sm">
                 대기 시간 초기화
               </Button>

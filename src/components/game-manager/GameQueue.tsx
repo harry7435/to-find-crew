@@ -5,8 +5,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { QueueItem, Court, Player } from '@/hooks/useGameManager';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Clock, X, Play } from 'lucide-react';
+import { Clock, X, Play, ChevronUp, ChevronDown } from 'lucide-react';
 import { formatElapsed } from '@/utils/formatElapsed';
+import { getLongestRestSince } from '@/utils/queueWait';
 import { useTicker } from '@/hooks/useTicker';
 import TeamCourtBox from '@/components/game-manager/TeamCourtBox';
 import { Arrival, scrollToArrival } from '@/hooks/useArrivalHighlight';
@@ -17,6 +18,10 @@ interface GameQueueProps {
   players: Player[];
   onAssignCourt: (queueItemId: string, courtId: string) => void;
   onRemove: (queueItemId: string) => void;
+  /** 순서 변경. 주면 항목마다 위/아래 이동 버튼을 보여준다. */
+  onMove?: (queueItemId: string, direction: 'up' | 'down') => void;
+  /** 순서 변경 요청이 진행 중인 항목 id. 있는 동안 모든 이동 버튼을 잠근다. */
+  moving?: string | null;
   /** 배정 요청이 진행 중인 (대기열 항목, 코트). 그 항목의 버튼을 잠그고 누른 버튼만 "배정 중…"으로 표시한다. */
   assigning?: { queueItemId: string; courtId: string } | null;
   /** 방금 내 확정으로 들어온 항목. 해당 항목을 강조하고 화면에 보이게 스크롤한다. */
@@ -31,6 +36,8 @@ export default function GameQueue({
   players,
   onAssignCourt,
   onRemove,
+  onMove,
+  moving = null,
   assigning = null,
   highlight = null,
 }: GameQueueProps) {
@@ -56,7 +63,12 @@ export default function GameQueue({
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-2">
         <AnimatePresence initial={false}>
           {queue.map((item, idx) => {
-            const waitingLabel = formatElapsed(item.queuedAt, now);
+            // 멤버 중 가장 오래 쉰 사람 기준. 게임중이거나 대기 시작 시각이 없는 멤버는 제외한다.
+            const restSince = getLongestRestSince(item.playerIds, getPlayer);
+            const restLabel = restSince ? formatElapsed(restSince, now) : null;
+            const waitingLabel = restLabel ? `최장 ${restLabel}` : null;
+            const isItemAssigning = assigning?.queueItemId === item.id;
+            const moveLocked = moving !== null || isItemAssigning;
             const isHighlighted = highlight?.id === item.id;
             // 다른 코트에서 아직 게임중인 멤버 — 이 게임을 왜 지금 배정할 수 없는지 보여준다
             const busyNames = item.playerIds
@@ -98,16 +110,44 @@ export default function GameQueue({
                     )}
                     {isHighlighted && <Badge className="bg-amber-500 text-white text-xs">{highlight?.label}</Badge>}
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onRemove(item.id)}
-                    disabled={assigning?.queueItemId === item.id}
-                    className="h-7 w-7 p-0 text-gray-400 hover:text-red-500"
-                    title="대기 취소"
-                  >
-                    <X className="h-4 w-4" />
-                  </Button>
+                  <div className="flex items-center">
+                    {onMove && (
+                      <>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => onMove(item.id, 'up')}
+                          disabled={idx === 0 || moveLocked}
+                          className="h-7 w-7 p-0 text-gray-400 hover:text-purple-600"
+                          aria-label="위로 이동"
+                          title="위로 이동"
+                        >
+                          <ChevronUp className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => onMove(item.id, 'down')}
+                          disabled={idx === queue.length - 1 || moveLocked}
+                          className="h-7 w-7 p-0 text-gray-400 hover:text-purple-600"
+                          aria-label="아래로 이동"
+                          title="아래로 이동"
+                        >
+                          <ChevronDown className="h-4 w-4" />
+                        </Button>
+                      </>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => onRemove(item.id)}
+                      disabled={isItemAssigning}
+                      className="h-7 w-7 p-0 text-gray-400 hover:text-red-500"
+                      title="대기 취소"
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
                 </div>
                 <div className="mb-2">
                   <TeamCourtBox
@@ -127,7 +167,6 @@ export default function GameQueue({
                 ) : (
                   <div className="flex flex-wrap gap-1">
                     {freeCourts.map((court) => {
-                      const isItemAssigning = assigning?.queueItemId === item.id;
                       const isThisButton = isItemAssigning && assigning?.courtId === court.id;
                       return (
                         <Button
@@ -135,7 +174,8 @@ export default function GameQueue({
                           size="sm"
                           onClick={() => onAssignCourt(item.id, court.id)}
                           className="h-7 text-xs"
-                          disabled={assigning !== null}
+                          // 이 항목을 옮기는 중에 배정하면 이동 UPDATE가 0행이 되어 엉뚱한 실패 알림이 뜬다
+                          disabled={assigning !== null || moving === item.id}
                         >
                           {isThisButton ? (
                             '배정 중…'

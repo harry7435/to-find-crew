@@ -219,9 +219,10 @@
 - Organizer-added players start attending+active, while code-joined participants start absent (DB
   defaults via the `loadSnapshot` backfill). Both are deliberate, so don't "unify" them. See
   `docs/gotchas/board-player-state-defaults.md` before changing either path or the schema defaults.
-- The backfill can beat `addPlayer`'s state-row insert (`UNIQUE (guest_participant_id)`) and leave a
-  just-added player absent. This is a known, accepted gap that needs a new write step to fix. See
-  `docs/gotchas/board-backfill-insert-race.md` before touching `addPlayer` or the backfill.
+- The backfill can beat `addPlayer`'s state-row insert (`UNIQUE (guest_participant_id)`). Since
+  2026-12-17 `addPlayer` catches that `23505` and updates the backfilled row to attending; batch
+  registration made the race common. See `docs/gotchas/board-backfill-insert-race.md` before
+  touching `addPlayer` or the backfill.
 - `board-player-state-defaults.md` also covers 1회성 게스트 (`guest_participants.is_one_time`) and the
   인원 관리 modal's selection delete (`removePlayers`).
 

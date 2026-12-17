@@ -281,17 +281,22 @@ export function useBoardRealtime(sessionId: string) {
 
       // 운영자가 현장에서 직접 등록하는 사람은 지금 와 있는 사람이므로 바로 참석+대기로 넣는다.
       // (기존 setAttending(id, true)가 미참석자를 참석시킬 때 쓰는 값과 같다.)
-      // 상태 행 생성이 실패해도 loadSnapshot의 누락 행 보충이 다시 만들어 주므로 결과를 확인하지 않는다 —
-      // 그 경우엔 DB 기본값(미참석)으로 생기며, 빈 목록 안내의 [참석자 선택]으로 복구할 수 있다.
-      await supabase.from('board_player_state').insert([
-        {
-          session_id: sessionId,
-          guest_participant_id: guest.id,
-          attending: true,
-          player_status: 'active',
-          waiting_since: new Date().toISOString(),
-        },
-      ]);
+      const initialState = {
+        attending: true,
+        player_status: 'active' as const,
+        waiting_since: new Date().toISOString(),
+      };
+      const { error: stateError } = await supabase
+        .from('board_player_state')
+        .insert([{ session_id: sessionId, guest_participant_id: guest.id, ...initialState }]);
+      // 게스트 INSERT의 실시간 이벤트로 돈 loadSnapshot의 누락 행 보충이 먼저 DB 기본값(미참석) 행을 만들면
+      // UNIQUE(guest_participant_id) 위반(23505)이 난다. 그 행을 참석으로 고친다
+      // (docs/gotchas/board-backfill-insert-race.md). 일괄 등록에서 연달아 넣을 때 자주 생긴다.
+      // 그 밖의 실패는 누락 행 보충이 기본값으로 다시 만들어 주므로 확인하지 않는다.
+      // 어느 쪽이든 true를 돌려준다. 게스트는 이미 생겼으니, false로 재시도하게 하면 같은 사람이 또 생긴다.
+      if (stateError?.code === '23505') {
+        await updatePlayerState(guest.id, initialState);
+      }
       await loadSnapshot();
       return true;
     },
@@ -629,6 +634,60 @@ export function useBoardRealtime(sessionId: string) {
     [sessionId, loadSnapshot, fail],
   );
 
+  // 대기 순서는 board_games.queued_at 정렬 키로 정한다. 맞바꾸기(행 2개 UPDATE)는 중간에 끊기면
+  // 두 행의 시각이 같아지는 상태가 남을 수 있어, 움직이는 행 하나만 이웃 사이 시각으로 옮긴다(원자적).
+  // 같은 두 이웃 사이로 여러 번 옮기면 매번 간격이 절반이 되어 언젠가 ms 단위로 끼울 자리가 없어진다
+  // (2분 간격이면 약 17번). 다시 눌러도 결과가 같으므로 재시도 대신 우회 방법을 안내한다.
+  const GAP_EXHAUSTED_MESSAGE = '이 자리로는 더 옮길 수 없어요. 대기를 취소하고 다시 넣어주세요';
+  const moveQueueItem = useCallback(
+    async (queueItemId: string, direction: 'up' | 'down'): Promise<boolean> => {
+      const times = queue.map((q) => new Date(q.queuedAt).getTime());
+      const i = queue.findIndex((q) => q.id === queueItemId);
+      const neighbor = direction === 'up' ? i - 1 : i + 1;
+      if (i < 0 || neighbor < 0 || neighbor >= queue.length) {
+        return fail('이미 처리된 대기열입니다');
+      }
+      let target: number;
+      if (direction === 'up') {
+        // queue[i-1] 앞, queue[i-2] 뒤. 맨 위로 가면 queue[i-1]보다 60초 앞선다.
+        const hi = times[i - 1];
+        const lo = i - 2 >= 0 ? times[i - 2] : hi - 60_000;
+        target = Math.floor((lo + hi) / 2);
+        if (!(target > lo && target < hi)) {
+          return fail(GAP_EXHAUSTED_MESSAGE);
+        }
+      } else if (i + 2 < queue.length) {
+        // queue[i+1] 뒤, queue[i+2] 앞.
+        const lo = times[i + 1];
+        const hi = times[i + 2];
+        target = Math.floor((lo + hi) / 2);
+        if (!(target > lo && target < hi)) {
+          return fail(GAP_EXHAUSTED_MESSAGE);
+        }
+      } else {
+        // 맨 아래로: queue[i+1]과 현재 시각의 중간. 미래로 가면 새로 쌓이는 게임이 앞서므로 현재를 넘기지 않는다.
+        const lo = times[i + 1];
+        const now = Date.now();
+        target = now <= lo ? lo + 1 : Math.max(Math.floor((lo + now) / 2), lo + 1);
+      }
+      const { data, error } = await supabase
+        .from('board_games')
+        .update({ queued_at: new Date(target).toISOString() })
+        .eq('id', queueItemId)
+        .eq('status', 'queued')
+        .select('id');
+      if (error) {
+        return fail('순서를 바꾸지 못했습니다. 다시 시도해주세요', error);
+      }
+      if (!data || data.length === 0) {
+        return fail('이미 처리된 대기열입니다');
+      }
+      await loadSnapshot();
+      return true;
+    },
+    [queue, loadSnapshot, fail],
+  );
+
   const assignQueueToCourt = useCallback(
     async (queueItemId: string, courtId: string): Promise<boolean> => {
       const nowIso = new Date().toISOString();
@@ -828,6 +887,7 @@ export function useBoardRealtime(sessionId: string) {
     renameCourt,
     enqueueGame,
     removeFromQueue,
+    moveQueueItem,
     assignQueueToCourt,
     endCourtGame,
     cancelCourtGame,

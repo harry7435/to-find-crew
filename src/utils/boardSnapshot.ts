@@ -140,7 +140,13 @@ export function buildSnapshot({
 
   const queue: QueueItem[] = gameRows
     .filter((g) => g.status === 'queued')
-    .map((g) => ({ id: g.id, playerIds: g.player_ids, queuedAt: g.queued_at }));
+    .map((g) => ({ id: g.id, playerIds: g.player_ids, queuedAt: g.queued_at }))
+    // queued_at은 대기 순서를 정하는 정렬 키다(moveQueueItem이 다시 쓴다). 조회에 ORDER가 없으므로 여기서 정렬한다.
+    .sort((a, b) => {
+      const diff = new Date(a.queuedAt).getTime() - new Date(b.queuedAt).getTime();
+      if (diff !== 0) return diff;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
 
   const games: GameRecord[] = gameRows
     .filter((g) => g.status === 'completed')

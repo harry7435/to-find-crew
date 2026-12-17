@@ -345,11 +345,11 @@ export default function SessionDetailPage() {
       >
         {/* 헤더 + 번개 모임 정보 요약 (한 줄로 축소) */}
         <div className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-white px-3 py-2">
-          {/* 관전자는 보통 링크·QR로 바로 들어와서 브라우저 기록이 없거나 엉뚱한 곳이라 뒤로가기를 두지 않는다. */}
+          {/* 관전자는 보통 링크·QR로 바로 들어와서 돌아갈 곳이 없으니 버튼을 두지 않는다.
+              운영진도 브라우저 기록(router.back)은 편집 화면·로그인 등 어디로 갈지 몰라 내 모임으로 고정한다. */}
           {isOrganizer && (
-            <Button variant="ghost" size="sm" onClick={() => router.back()}>
-              <ArrowLeft className="h-4 w-4 mr-1.5" />
-              뒤로가기
+            <Button variant="ghost" size="sm" onClick={() => router.push('/badminton/my-sessions')}>
+              <ArrowLeft className="h-4 w-4 mr-1.5" />내 모임
             </Button>
           )}
 

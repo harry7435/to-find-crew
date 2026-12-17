@@ -1,6 +1,6 @@
 import { expect, type Page, type TestInfo } from '@playwright/test';
 
-/** 체험판에서 선수를 등록한다. 모달은 한 번만 열고(연속 등록 가능), 이름마다 채워 제출한 뒤 Escape로 닫는다. */
+/** 체험판에서 선수를 등록한다. 모달은 한 번만 열고, 이름마다 채워 [추가]로 목록에 모은 뒤 한 번에 등록한다(성공하면 모달이 닫힌다). */
 export async function registerPlayers(page: Page, names: string[], genders: ('male' | 'female')[] = []) {
   await page.getByRole('button', { name: '선수 등록' }).filter({ visible: true }).first().click();
   const dialog = page.getByRole('dialog');
@@ -9,10 +9,10 @@ export async function registerPlayers(page: Page, names: string[], genders: ('ma
     await dialog.locator('#player-name').fill(name);
     const gender = genders[i] ?? (i % 2 === 0 ? 'male' : 'female');
     await dialog.locator('#player-gender').selectOption(gender);
-    await dialog.getByRole('button', { name: '등록', exact: true }).click();
-    await expect(page.getByText(`${name} 선수를 등록했어요`)).toBeVisible();
+    await dialog.getByRole('button', { name: '추가', exact: true }).click();
   }
-  await page.keyboard.press('Escape');
+  await dialog.getByRole('button', { name: `${names.length}명 등록` }).click();
+  await expect(page.getByText(`${names.length}명을 등록했어요`)).toBeVisible();
   await expect(dialog).toBeHidden();
 }
 

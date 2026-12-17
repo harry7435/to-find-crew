@@ -114,3 +114,17 @@
   persisting or hiding-instead-of-unmounting unless the user asks — hiding would keep
   `useBoardRealtime`'s subscription alive alongside the spectator's. The read-only guarantee of the
   view-only mode is covered in `spectator-board-duplication.md`.
+- **Queue order: `board_games.queued_at` is a pure sort key, and the queue badge uses members' `waitingSince`.**
+  `buildSnapshot` sorts the queue by `queued_at` ascending (tiebreak `id`) because neither hook's
+  `board_games` fetch has an ORDER. `useBoardRealtime.moveQueueItem(id, 'up' | 'down')` reorders by
+  rewriting `queued_at` of **only the moved row** to the midpoint between its two new neighbours
+  (top: neighbour − 60 s; bottom: midpoint of the last item and now, never in the future so newly
+  enqueued games still land after it). It is a single-row UPDATE on purpose: it is atomic, whereas a
+  two-row swap that fails halfway leaves two rows with the same `queued_at` (an ambiguous order).
+  If the midpoint can't land strictly between the bounds at ms precision, it fails with a retry
+  message and no `cause` (not a bug worth reporting). 0 updated rows = "이미 처리된 대기열입니다"
+  without `cause` too (normal concurrency). `useGameManager.moveQueueItem` just swaps array
+  positions; its `queuedAt` is not used for ordering. Since `queued_at` no longer means "when it was
+  queued", the queue card's wait badge doesn't use it: `GameQueue`/`SpectatorBoard` show
+  `최장 {elapsed}` from the earliest `waitingSince` among members who aren't `playing`
+  (`getLongestRestSince` in `src/utils/queueWait.ts`), hidden when no member qualifies.

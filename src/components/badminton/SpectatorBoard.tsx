@@ -9,6 +9,7 @@ import { Clock, History, X } from 'lucide-react';
 import { useBoardSpectator } from '@/hooks/useBoardSpectator';
 import { useTicker } from '@/hooks/useTicker';
 import { formatElapsed } from '@/utils/formatElapsed';
+import { getLongestRestSince } from '@/utils/queueWait';
 import { Player } from '@/hooks/useGameManager';
 import TeamCourtBox from '@/components/game-manager/TeamCourtBox';
 import GameHistory from '@/components/game-manager/GameHistory';
@@ -274,14 +275,17 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null, head
                       .map(getPlayer)
                       .filter((p) => p.status === 'playing')
                       .map((p) => p.name);
+                    const restSince = getLongestRestSince(item.playerIds, getPlayer);
                     return (
                       <div key={item.id} className="border border-purple-200 bg-purple-50 rounded-lg p-3">
                         <div className="flex items-center gap-2 mb-2">
                           <Badge className="bg-purple-100 text-purple-800 border-purple-300 text-xs">#{idx + 1}</Badge>
-                          <Badge variant="outline" className="bg-white text-purple-700 border-purple-200 text-xs">
-                            <Clock className="h-3 w-3 mr-1" />
-                            {formatElapsed(item.queuedAt, now) ?? '방금'}
-                          </Badge>
+                          {restSince && (
+                            <Badge variant="outline" className="bg-white text-purple-700 border-purple-200 text-xs">
+                              <Clock className="h-3 w-3 mr-1" />
+                              최장 {formatElapsed(restSince, now) ?? '방금'}
+                            </Badge>
+                          )}
                         </div>
                         <TeamCourtBox
                           players={item.playerIds.map(getPlayer) as [Player, Player, Player, Player]}

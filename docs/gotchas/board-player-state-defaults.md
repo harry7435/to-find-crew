@@ -48,8 +48,8 @@ purpose.
 - These code paths depend on the defaults, so check them if you change one:
   - the spectator "오늘 참석자" card (인원 tab on mobile), which lists attendees only
   - the empty states above
-- Related race: [board-backfill-insert-race.md](board-backfill-insert-race.md) — the backfill can
-  beat `addPlayer`'s insert and leave an organizer-added player absent.
+- Related race: [board-backfill-insert-race.md](board-backfill-insert-race.md). The backfill can
+  beat `addPlayer`'s insert. `addPlayer` now repairs that row to attending.
 
 ## `guest_participants.is_one_time` (1회성 게스트)
 
