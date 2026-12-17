@@ -317,6 +317,18 @@ export function useGameManager() {
     [queue, courts],
   );
 
+  // 이웃과 배열 위치만 맞바꾼다. 로컬 큐는 배열 순서가 곧 순서라 queuedAt은 건드리지 않는다.
+  const moveQueueItem = useCallback((queueItemId: string, direction: 'up' | 'down') => {
+    setQueue((prev) => {
+      const i = prev.findIndex((q) => q.id === queueItemId);
+      const j = direction === 'up' ? i - 1 : i + 1;
+      if (i < 0 || j < 0 || j >= prev.length) return prev;
+      const next = [...prev];
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+  }, []);
+
   const assignQueueToCourt = useCallback(
     (queueItemId: string, courtId: string): AssignResult => {
       const item = queue.find((q) => q.id === queueItemId);
@@ -462,6 +474,7 @@ export function useGameManager() {
     renameCourt,
     enqueueGame,
     removeFromQueue,
+    moveQueueItem,
     assignQueueToCourt,
     endCourtGame,
     cancelCourtGame,

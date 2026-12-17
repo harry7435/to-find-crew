@@ -61,6 +61,7 @@ export default function GameManagerPage() {
     renameCourt,
     enqueueGame,
     removeFromQueue,
+    moveQueueItem,
     assignQueueToCourt,
     endCourtGame,
     cancelCourtGame,
@@ -652,6 +653,7 @@ export default function GameManagerPage() {
                 players={players}
                 onAssignCourt={handleAssignQueueToCourt}
                 onRemove={handleRemoveFromQueue}
+                onMove={moveQueueItem}
                 highlight={queueArrival.arrival}
               />
             </CardContent>

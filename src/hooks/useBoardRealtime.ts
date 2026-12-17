@@ -629,6 +629,57 @@ export function useBoardRealtime(sessionId: string) {
     [sessionId, loadSnapshot, fail],
   );
 
+  // 대기 순서는 board_games.queued_at 정렬 키로 정한다. 맞바꾸기(행 2개 UPDATE)는 중간에 끊기면
+  // 두 행의 시각이 같아지는 상태가 남을 수 있어, 움직이는 행 하나만 이웃 사이 시각으로 옮긴다(원자적).
+  const moveQueueItem = useCallback(
+    async (queueItemId: string, direction: 'up' | 'down'): Promise<boolean> => {
+      const times = queue.map((q) => new Date(q.queuedAt).getTime());
+      const i = queue.findIndex((q) => q.id === queueItemId);
+      const neighbor = direction === 'up' ? i - 1 : i + 1;
+      if (i < 0 || neighbor < 0 || neighbor >= queue.length) {
+        return fail('이미 처리된 대기열입니다');
+      }
+      let target: number;
+      if (direction === 'up') {
+        // queue[i-1] 앞, queue[i-2] 뒤. 맨 위로 가면 queue[i-1]보다 60초 앞선다.
+        const hi = times[i - 1];
+        const lo = i - 2 >= 0 ? times[i - 2] : hi - 60_000;
+        target = Math.floor((lo + hi) / 2);
+        if (!(target > lo && target < hi)) {
+          return fail('순서를 바꾸지 못했습니다. 다시 시도해주세요');
+        }
+      } else if (i + 2 < queue.length) {
+        // queue[i+1] 뒤, queue[i+2] 앞.
+        const lo = times[i + 1];
+        const hi = times[i + 2];
+        target = Math.floor((lo + hi) / 2);
+        if (!(target > lo && target < hi)) {
+          return fail('순서를 바꾸지 못했습니다. 다시 시도해주세요');
+        }
+      } else {
+        // 맨 아래로: queue[i+1]과 현재 시각의 중간. 미래로 가면 새로 쌓이는 게임이 앞서므로 현재를 넘기지 않는다.
+        const lo = times[i + 1];
+        const now = Date.now();
+        target = now <= lo ? lo + 1 : Math.max(Math.floor((lo + now) / 2), lo + 1);
+      }
+      const { data, error } = await supabase
+        .from('board_games')
+        .update({ queued_at: new Date(target).toISOString() })
+        .eq('id', queueItemId)
+        .eq('status', 'queued')
+        .select('id');
+      if (error) {
+        return fail('순서를 바꾸지 못했습니다. 다시 시도해주세요', error);
+      }
+      if (!data || data.length === 0) {
+        return fail('이미 처리된 대기열입니다');
+      }
+      await loadSnapshot();
+      return true;
+    },
+    [queue, loadSnapshot, fail],
+  );
+
   const assignQueueToCourt = useCallback(
     async (queueItemId: string, courtId: string): Promise<boolean> => {
       const nowIso = new Date().toISOString();
@@ -828,6 +879,7 @@ export function useBoardRealtime(sessionId: string) {
     renameCourt,
     enqueueGame,
     removeFromQueue,
+    moveQueueItem,
     assignQueueToCourt,
     endCourtGame,
     cancelCourtGame,

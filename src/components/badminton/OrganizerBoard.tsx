@@ -65,6 +65,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     renameCourt,
     enqueueGame,
     removeFromQueue,
+    moveQueueItem,
     assignQueueToCourt,
     endCourtGame,
     cancelCourtGame,
@@ -100,6 +101,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
   // 확정 요청 중에는 뽑은 4명을 화면에 남겨 두고 버튼만 잠근다. 예전처럼 먼저 비우면
   // 응답이 올 때까지 팀이 화면 어디에도 없는 공백이 생겨 "어디 갔지?"가 된다.
   const [isSubmittingGame, setIsSubmittingGame] = useState(false);
+  const [moving, setMoving] = useState<string | null>(null);
   const [assigning, setAssigning] = useState<{ queueItemId: string; courtId: string } | null>(null);
   const queueArrival = useArrivalHighlight();
   const courtArrival = useArrivalHighlight();
@@ -215,6 +217,19 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
       }
     },
     [assigning, assignQueueToCourt, courts, flashCourt],
+  );
+
+  const handleMoveQueueItem = useCallback(
+    async (queueItemId: string, direction: 'up' | 'down') => {
+      if (moving) return;
+      setMoving(queueItemId);
+      try {
+        await moveQueueItem(queueItemId, direction);
+      } finally {
+        setMoving(null);
+      }
+    },
+    [moving, moveQueueItem],
   );
 
   const handleRemoveFromQueue = useCallback(
@@ -678,6 +693,8 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 players={players}
                 onAssignCourt={handleAssignQueueToCourt}
                 onRemove={handleRemoveFromQueue}
+                onMove={handleMoveQueueItem}
+                moving={moving}
                 assigning={assigning}
                 highlight={queueArrival.arrival}
               />

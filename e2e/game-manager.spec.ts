@@ -582,3 +582,48 @@ test.describe('인원 풀 카드 다중 선택', () => {
     await expect(pool(page).getByRole('checkbox', { name: '나' })).toBeVisible();
   });
 });
+
+test('대기열 항목을 위/아래로 옮기면 순서가 바뀌고, 맨 위·맨 아래 항목은 해당 방향이 잠긴다', async ({
+  page,
+}, testInfo) => {
+  await registerPlayers(page, ['가', '나', '다', '라', '마', '바', '사', '아', '자', '차', '카', '타']);
+  for (let i = 0; i < 3; i++) {
+    await gotoTab(page, testInfo, '팀뽑기');
+    await page.getByRole('button', { name: '랜덤 뽑기 🎲' }).click();
+    await page.getByRole('button', { name: '확정' }).click();
+    await expect(page.getByText(`대기열 ${i + 1}번째로 추가했어요`)).toBeVisible();
+  }
+  await gotoTab(page, testInfo, '대기');
+
+  // 이동 버튼이 있는 카드가 곧 대기열 항목이다
+  const cards = page.locator('div.border-purple-200').filter({ has: page.getByRole('button', { name: '위로 이동' }) });
+  const orderOf = async () => {
+    const texts: string[] = [];
+    for (const card of await cards.all()) texts.push((await card.textContent()) ?? '');
+    // 번호 배지(1,2,3)와 대기 시간 배지는 제외하고 선수 이름 구성만 비교한다
+    return texts.map((t) => t.replace(/\d+|최장.*?(분|방금|시간)|게임중.*/g, '').trim());
+  };
+
+  // 전제: 3개가 쌓였고 서로 다른 팀이다
+  await expect(cards).toHaveCount(3);
+  const [a, b, c] = await orderOf();
+  expect(new Set([a, b, c]).size).toBe(3);
+  await expect(cards.nth(0).getByRole('button', { name: '위로 이동' })).toBeDisabled();
+  await expect(cards.nth(0).getByRole('button', { name: '아래로 이동' })).toBeEnabled();
+  await expect(cards.nth(2).getByRole('button', { name: '아래로 이동' })).toBeDisabled();
+  await expect(cards.nth(2).getByRole('button', { name: '위로 이동' })).toBeEnabled();
+
+  // 2번째를 위로 → b, a, c
+  await cards.nth(1).getByRole('button', { name: '위로 이동' }).click();
+  await expect.poll(orderOf).toEqual([b, a, c]);
+  // 1번째(b)를 아래로 → a, b, c
+  await cards.nth(0).getByRole('button', { name: '아래로 이동' }).click();
+  await expect.poll(orderOf).toEqual([a, b, c]);
+  // 1번째(a)를 아래로 두 번 → b, c, a, 그리고 마지막 항목은 아래로 이동이 잠긴다
+  await cards.nth(0).getByRole('button', { name: '아래로 이동' }).click();
+  await expect.poll(orderOf).toEqual([b, a, c]);
+  await cards.nth(1).getByRole('button', { name: '아래로 이동' }).click();
+  await expect.poll(orderOf).toEqual([b, c, a]);
+  await expect(cards.nth(2).getByRole('button', { name: '아래로 이동' })).toBeDisabled();
+  await expect(cards.nth(0).getByRole('button', { name: '위로 이동' })).toBeDisabled();
+});
