@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   DropdownMenu,
@@ -11,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Player } from '@/hooks/useGameManager';
-import { Edit, MoreVertical, Repeat, Swords, UserPlus, X } from 'lucide-react';
+import { Edit, MoreVertical, Repeat, Search, Swords, UserPlus, X } from 'lucide-react';
 
 type RosterFilter = 'all' | 'fixed' | 'oneTime' | 'user';
 
@@ -105,6 +106,7 @@ export default function RosterManageModal({
   const [filter, setFilter] = useState<RosterFilter>('all');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [isRemoving, setIsRemoving] = useState(false);
+  const [search, setSearch] = useState('');
 
   // 사라졌거나 게임중/대기열이 된 선수는 선택에서 뺀다.
   useEffect(() => {
@@ -122,7 +124,11 @@ export default function RosterManageModal({
     user: players.filter(isUser).length,
   };
 
-  const visible = players.filter((p) => matches(p, filter)).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  // 검색은 보이는 목록만 줄인다. 검색어 밖으로 숨은 선택은 그대로 남아 "N명 선택됨"·선택 삭제에 포함된다.
+  const query = search.trim().toLowerCase();
+  const visible = players
+    .filter((p) => matches(p, filter) && (!query || p.name.toLowerCase().includes(query)))
+    .sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   const selectableVisible = visible.filter((p) => !isBusy(p));
   const selectedVisibleCount = selectableVisible.filter((p) => selected.has(p.id)).length;
   const allVisibleSelected = selectableVisible.length > 0 && selectedVisibleCount === selectableVisible.length;
@@ -146,6 +152,7 @@ export default function RosterManageModal({
 
   const handleClose = () => {
     setSelected(new Set());
+    setSearch('');
     onClose();
   };
 
@@ -182,6 +189,16 @@ export default function RosterManageModal({
               </button>
             ))}
           </div>
+          <div className="relative mt-2">
+            <Search className="h-4 w-4 absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="이름 검색"
+              aria-label="이름 검색"
+              className="pl-8 h-9"
+            />
+          </div>
         </div>
 
         <div className="shrink-0 flex items-center gap-3 border-t px-4 py-2 text-xs text-gray-600">
@@ -203,7 +220,9 @@ export default function RosterManageModal({
 
         <div className="flex-1 min-h-0 overflow-y-auto border-y divide-y">
           {visible.length === 0 ? (
-            <div className="text-center py-10 text-sm text-gray-500">{EMPTY_MESSAGES[filter]}</div>
+            <div className="text-center py-10 text-sm text-gray-500">
+              {query ? '검색 결과가 없어요' : EMPTY_MESSAGES[filter]}
+            </div>
           ) : (
             visible.map((p) => {
               const busy = isBusy(p);
