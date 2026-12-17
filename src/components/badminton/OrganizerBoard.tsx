@@ -171,11 +171,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
   }, [attendingIdsKey, isLoading, pruneReady]);
 
   const handleAddPlayer = useCallback(
-    async (playerData: Omit<Player, 'id' | 'status' | 'attending' | 'waitingSince'>) => {
-      if (await addPlayer(playerData)) {
-        toast.success(`${playerData.name} 선수를 등록했어요`);
-      }
-    },
+    (playerData: Omit<Player, 'id' | 'status' | 'attending' | 'waitingSince'>) => addPlayer(playerData),
     [addPlayer],
   );
 

@@ -164,7 +164,7 @@ export default function GameManagerPage() {
   const handleAddPlayer = useCallback(
     (playerData: Omit<Player, 'id' | 'status' | 'attending' | 'waitingSince'>) => {
       addPlayer(playerData);
-      toast.success(`${playerData.name} 선수를 등록했어요`);
+      return true;
     },
     [addPlayer],
   );

@@ -26,6 +26,40 @@ test('빈 목록에서 [선수 등록]으로 등록 모달이 열린다', async 
   await expect(dialog.locator('#player-name')).toBeVisible();
 });
 
+test('여러 명을 목록에 모은 뒤 빼고 한 번에 등록한다', async ({ page }) => {
+  const hint = page.getByText("'선수 등록' 버튼으로 오늘 온 사람을 추가하세요");
+  await page.getByRole('button', { name: '선수 등록' }).filter({ visible: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  for (const name of ['가', '나', '다']) {
+    await dialog.locator('#player-name').fill(name);
+    await dialog.getByRole('button', { name: '추가', exact: true }).click();
+  }
+  // 전제: 아직 아무도 등록되지 않았다(빈 인원 풀 안내가 그대로 보인다)
+  await expect(hint).toBeVisible();
+  await expect(dialog.getByText('등록할 선수 3명')).toBeVisible();
+  await dialog.getByRole('button', { name: '나 빼기' }).click();
+  await expect(dialog.getByText('등록할 선수 2명')).toBeVisible();
+  await dialog.getByRole('button', { name: '2명 등록' }).click();
+  await expect(page.getByText('2명을 등록했어요')).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(pool(page).getByText('가', { exact: true })).toBeVisible();
+  await expect(pool(page).getByText('다', { exact: true })).toBeVisible();
+  await expect(pool(page).getByText('나', { exact: true })).toHaveCount(0);
+});
+
+test('이름만 입력하고 추가하지 않은 선수도 등록 때 함께 들어간다', async ({ page }) => {
+  await page.getByRole('button', { name: '선수 등록' }).filter({ visible: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.locator('#player-name').fill('가');
+  await dialog.getByRole('button', { name: '추가', exact: true }).click();
+  await dialog.locator('#player-name').fill('나');
+  await expect(dialog.getByText('등록할 선수 1명')).toBeVisible();
+  await dialog.getByRole('button', { name: '2명 등록' }).click();
+  await expect(page.getByText('2명을 등록했어요')).toBeVisible();
+  await expect(pool(page).getByText('가', { exact: true })).toBeVisible();
+  await expect(pool(page).getByText('나', { exact: true })).toBeVisible();
+});
+
 test('등록한 선수는 바로 참석이고 랜덤 뽑기가 켜진다', async ({ page }, testInfo) => {
   await registerPlayers(page, ['가', '나', '다', '라']);
   await expect(page.getByRole('button', { name: '참석 4' })).toBeVisible();
