@@ -1,6 +1,23 @@
 # Known race: `loadSnapshot` backfill vs `addPlayer`'s state-row insert
 
-**Status: known and accepted as of 2026-11-13. Not reproduced, not fixed.**
+**Status: fixed 2026-12-17 with the follow-up update below. Known and accepted from 2026-11-13 until then.**
+
+## The fix (2026-12-17)
+
+The player-registration modal started registering several players back to back, one click for the
+whole list. That turned this rare race into a likely one, so the user signed off on the
+follow-up-update option. `addPlayer` now checks the state-row insert. On a unique violation
+(`23505`) it calls `updatePlayerState(guest.id, { attending: true, player_status: 'active',
+waiting_since })`, which turns the backfilled default row into the intended attending row.
+
+- **`addPlayer` still returns `true` after the guest insert succeeds, even if the repair fails.**
+  The batch modal retries players that returned `false`. A retry after the guest row exists would
+  create a duplicate guest. `updatePlayerState` reports its own failure to Sentry.
+- **Other state-row insert errors are still ignored.** The backfill recreates the row with DB
+  defaults, as before.
+- Still not reproducible in e2e. Verify with two organizer tabs and a batch registration.
+
+The sections below describe the race and the history; they predate the fix.
 
 ## The race
 

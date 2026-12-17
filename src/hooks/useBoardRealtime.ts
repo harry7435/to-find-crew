@@ -281,17 +281,22 @@ export function useBoardRealtime(sessionId: string) {
 
       // 운영자가 현장에서 직접 등록하는 사람은 지금 와 있는 사람이므로 바로 참석+대기로 넣는다.
       // (기존 setAttending(id, true)가 미참석자를 참석시킬 때 쓰는 값과 같다.)
-      // 상태 행 생성이 실패해도 loadSnapshot의 누락 행 보충이 다시 만들어 주므로 결과를 확인하지 않는다 —
-      // 그 경우엔 DB 기본값(미참석)으로 생기며, 빈 목록 안내의 [참석자 선택]으로 복구할 수 있다.
-      await supabase.from('board_player_state').insert([
-        {
-          session_id: sessionId,
-          guest_participant_id: guest.id,
-          attending: true,
-          player_status: 'active',
-          waiting_since: new Date().toISOString(),
-        },
-      ]);
+      const initialState = {
+        attending: true,
+        player_status: 'active' as const,
+        waiting_since: new Date().toISOString(),
+      };
+      const { error: stateError } = await supabase
+        .from('board_player_state')
+        .insert([{ session_id: sessionId, guest_participant_id: guest.id, ...initialState }]);
+      // 게스트 INSERT의 실시간 이벤트로 돈 loadSnapshot의 누락 행 보충이 먼저 DB 기본값(미참석) 행을 만들면
+      // UNIQUE(guest_participant_id) 위반(23505)이 난다. 그 행을 참석으로 고친다
+      // (docs/gotchas/board-backfill-insert-race.md). 일괄 등록에서 연달아 넣을 때 자주 생긴다.
+      // 그 밖의 실패는 누락 행 보충이 기본값으로 다시 만들어 주므로 확인하지 않는다.
+      // 어느 쪽이든 true를 돌려준다. 게스트는 이미 생겼으니, false로 재시도하게 하면 같은 사람이 또 생긴다.
+      if (stateError?.code === '23505') {
+        await updatePlayerState(guest.id, initialState);
+      }
       await loadSnapshot();
       return true;
     },
