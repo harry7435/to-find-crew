@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -117,6 +117,19 @@ export default function RosterManageModal({
     });
   }, [players]);
 
+  // 상단 칩 — 고른 순서대로(Set 삽입 순서) 보여주고, 새로 고르면 끝으로 스크롤한다(참석자 선택 모달과 같은 방식).
+  const selectedPlayers = useMemo(() => {
+    const byId = new Map(players.map((p) => [p.id, p]));
+    return [...selected].map((id) => byId.get(id)).filter((p): p is Player => p !== undefined);
+  }, [players, selected]);
+  const chipRowRef = useRef<HTMLDivElement>(null);
+  const prevSelectedCount = useRef(0);
+  useEffect(() => {
+    const row = chipRowRef.current;
+    if (row && selectedPlayers.length > prevSelectedCount.current) row.scrollLeft = row.scrollWidth;
+    prevSelectedCount.current = selectedPlayers.length;
+  }, [selectedPlayers.length]);
+
   const counts: Record<RosterFilter, number> = {
     all: players.length,
     fixed: players.filter(isFixed).length,
@@ -198,6 +211,38 @@ export default function RosterManageModal({
               aria-label="이름 검색"
               className="pl-8 h-9"
             />
+          </div>
+          {/* 검색어를 바꿔도 고른 사람을 한눈에 보고 바로 뺄 수 있게 한다. 한 줄 고정 높이라 모달 크기가 흔들리지 않는다.
+              높이·스크롤바·휠 처리는 AttendancePickerModal의 칩 줄과 같다(h-9에선 데스크톱 스크롤바가 칩을 잘랐다). */}
+          <div
+            ref={chipRowRef}
+            aria-label="선택한 선수"
+            onWheel={(e) => {
+              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
+            }}
+            className="mt-1 h-11 flex items-center gap-1.5 overflow-x-auto overflow-y-hidden whitespace-nowrap [scrollbar-width:thin]"
+          >
+            {selectedPlayers.length === 0 ? (
+              <span className="text-xs text-gray-400">선택한 선수가 여기에 모여요</span>
+            ) : (
+              selectedPlayers.map((p) => (
+                <span
+                  key={p.id}
+                  className="shrink-0 inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 pl-2.5 pr-1 py-1 text-xs font-medium text-red-800"
+                >
+                  {p.name}
+                  <button
+                    type="button"
+                    onClick={() => toggleOne(p.id)}
+                    disabled={isRemoving}
+                    aria-label={`${p.name} 선택 해제`}
+                    className="rounded-full p-0.5 text-red-500 hover:bg-red-100 hover:text-red-700 disabled:opacity-50"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))
+            )}
           </div>
         </div>
 
