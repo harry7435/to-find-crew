@@ -107,7 +107,9 @@ export default function PlayerAddModal({ isOpen, onClose, onAddPlayer, showOneTi
         </DialogHeader>
         <p className="text-sm text-gray-500 -mt-2">여러 명을 추가한 뒤 한 번에 등록할 수 있습니다</p>
 
-        <div className="flex-1 min-h-0 overflow-y-auto space-y-4">
+        {/* 스크롤 영역은 overflow로 자식의 포커스 링(바깥쪽 ring-offset)까지 잘라 낸다. 링이 들어갈 만큼
+            안쪽 여백을 주고 같은 만큼 음수 마진으로 되돌려 정렬은 그대로 둔다. */}
+        <div className="flex-1 min-h-0 overflow-y-auto space-y-4 -m-1 p-1">
           <PlayerForm
             ref={formRef}
             onStagePlayer={handleStage}
