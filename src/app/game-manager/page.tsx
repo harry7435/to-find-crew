@@ -770,6 +770,12 @@ export default function GameManagerPage() {
                 onRemove={handleRemoveFromQueue}
                 onMove={moveQueueItem}
                 highlight={queueArrival.arrival}
+                onGoToCourts={({ addCourt }) => {
+                  // 대기 탭에서 빈 코트가 없을 때. 직접 누른 이동이라 맨 위부터 보여준다.
+                  setMobileTab('courts');
+                  if (addCourt) setIsAddingCourt(true);
+                  window.scrollTo({ top: 0, behavior: 'auto' });
+                }}
               />
             </CardContent>
           </CollapsibleContent>
