@@ -6,12 +6,12 @@ import { Badge } from '@/components/ui/badge';
 import { Star, Trophy } from 'lucide-react';
 
 type FourPlayers = [Player, Player, Player, Player];
-type BoxSize = 'compact' | 'full' | 'hero';
+type BoxSize = 'compact' | 'roomy' | 'full' | 'hero';
 
 interface TeamCourtBoxProps {
   /** 0,1 = 팀 A(왼쪽) · 2,3 = 팀 B(오른쪽) */
   players: FourPlayers;
-  /** compact: 대기열·코트관리·관전자보드. full: 직접 선택 미리보기. hero: 자동 뽑기 결과(더 크게 강조). */
+  /** compact: 대기열·코트관리·관전자보드. roomy: compact와 같은 내용을 모바일 터치에 맞게 키운 것. full: 직접 선택 미리보기. hero: 자동 뽑기 결과(더 크게 강조). */
   size?: BoxSize;
   interactive?: boolean;
   onChange?: (next: FourPlayers) => void;
@@ -74,8 +74,9 @@ function PlayerChip({
   gameCount?: number;
   onClick: () => void;
 }) {
-  const isDetailed = size !== 'compact';
+  const isDetailed = size !== 'compact' && size !== 'roomy';
   const isHero = size === 'hero';
+  const isRoomy = size === 'roomy';
   const sideBorder = side === 'a' ? 'border-blue-200' : 'border-violet-200';
   const genderColor = getGenderColor(player.gender);
 
@@ -88,7 +89,7 @@ function PlayerChip({
           </span>
         )}
         <span
-          className={`font-medium truncate ${genderColor} ${isHero ? 'text-base font-semibold' : isDetailed ? 'text-sm' : 'text-xs'}`}
+          className={`font-medium truncate ${genderColor} ${isHero ? 'text-base font-semibold' : isDetailed || isRoomy ? 'text-sm' : 'text-xs'}`}
         >
           {player.name}
         </span>
@@ -115,7 +116,13 @@ function PlayerChip({
   );
 
   const className = `flex flex-col items-center justify-center rounded-lg border w-full min-w-0 text-center transition-colors ${
-    isHero ? 'gap-1 py-3.5 px-3' : isDetailed ? 'gap-0.5 py-2 px-2' : 'gap-0.5 py-1 px-1.5'
+    isHero
+      ? 'gap-1 py-3.5 px-3'
+      : isDetailed
+        ? 'gap-0.5 py-2 px-2'
+        : isRoomy
+          ? 'gap-0.5 py-3 px-2'
+          : 'gap-0.5 py-1 px-1.5'
   } ${
     selected ? 'border-blue-400 ring-2 ring-blue-400 bg-blue-50' : `${sideBorder} bg-white`
   } ${interactive ? 'cursor-pointer hover:bg-blue-50' : ''}`;
@@ -172,7 +179,7 @@ export default function TeamCourtBox({
             side={side}
             selected={selectedIndex === i}
             interactive={interactive}
-            gameCount={size !== 'compact' ? getGameCount(players[i], games) : undefined}
+            gameCount={size !== 'compact' && size !== 'roomy' ? getGameCount(players[i], games) : undefined}
             onClick={() => handleTap(i)}
           />
         ))}

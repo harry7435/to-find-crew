@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -31,7 +31,8 @@ import MigrateModal from '@/components/game-manager/MigrateModal';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { MIGRATION_PENDING_FLAG } from '@/utils/gameManagerMigration';
-import MobileTabBar, { MOBILE_TAB_BAR_PADDING } from '@/components/layout/MobileTabBar';
+import MobileTabBar, { MOBILE_FLAT_CARD, MOBILE_TAB_BAR_PADDING } from '@/components/layout/MobileTabBar';
+import { captureUndo, restoreUndo, undoMessage } from '@/utils/bulkUndo';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 
 type MobileSection = 'players' | 'pick' | 'queue' | 'courts';
@@ -70,6 +71,11 @@ export default function GameManagerPage() {
     isLoading,
   } = useGameManager();
   const { readyIds, setReadyMany, removeReady, clearReady, pruneReady } = useReadyFlags('game-manager-ready');
+  // 확인 창·되돌리기처럼 await 뒤에 실행되는 핸들러가 옛 클로저가 아니라 최신 상태를 보게 한다.
+  const playersRef = useRef(players);
+  playersRef.current = players;
+  const courtsRef = useRef(courts);
+  courtsRef.current = courts;
   const [editingPlayer, setEditingPlayer] = useState<Player | null>(null);
   const [isAttendancePickerOpen, setIsAttendancePickerOpen] = useState(false);
   const [isAddingCourt, setIsAddingCourt] = useState(false);
@@ -114,6 +120,13 @@ export default function GameManagerPage() {
       localStorage.removeItem(MIGRATION_PENDING_FLAG);
       setIsMigrateModalOpen(true);
     }
+  }, []);
+
+  // 인원 탭 하단 "다음: 팀 뽑기" 바. 사용자가 직접 누른 이동이라 새 탭을 맨 위부터 보여준다.
+  const goToPickTab = useCallback(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    setOpenSections((prev) => ({ ...prev, teamPicker: true }));
+    setMobileTab('pick');
   }, []);
 
   const toggleSection = useCallback((key: keyof typeof openSections) => {
@@ -251,14 +264,16 @@ export default function GameManagerPage() {
 
   const handleRemoveCourt = useCallback(
     (id: string) => {
-      const court = courts.find((c) => c.id === id);
-      if (court?.playerIds !== null) {
+      // 모바일은 확인 창을 거쳐 오므로 그 사이 게임이 올라갔을 수 있다. 호출 시점의 최신 코트로 판단한다.
+      const court = courtsRef.current.find((c) => c.id === id);
+      if (!court) return;
+      if (court.playerIds !== null) {
         toast.error('게임중인 코트는 삭제할 수 없습니다');
         return;
       }
       removeCourt(id);
     },
-    [courts, removeCourt],
+    [removeCourt],
   );
 
   const handleEndCourtGame = useCallback(
@@ -334,7 +349,7 @@ export default function GameManagerPage() {
   );
 
   const handleBulkAction = useCallback(
-    (action: BulkAction, ids: string[]) => {
+    (action: BulkAction, ids: string[], options?: { withUndo?: boolean }) => {
       // 선택 후 상태가 바뀌었을 수 있으니 현재 값으로 다시 거른다
       const targets = players.filter((p) => ids.includes(p.id) && canApplyBulkAction(action, p, readyIds.has(p.id)));
       if (targets.length === 0) {
@@ -343,6 +358,11 @@ export default function GameManagerPage() {
       }
       const targetIds = targets.map((p) => p.id);
       const nowIso = new Date().toISOString();
+      // 되돌리기용 이전 값은 쓰기 전에 복사해 둔다.
+      const undoEntries =
+        options?.withUndo && (action === 'rest' || action === 'unattend')
+          ? captureUndo(players, targetIds, readyIds)
+          : null;
       switch (action) {
         case 'pin':
         case 'unpin':
@@ -365,7 +385,27 @@ export default function GameManagerPage() {
           if (action === 'unattend') dropPickedPlayers(targetIds);
           break;
       }
-      toast.success(bulkActionSummary(action, targetIds.length));
+      if (undoEntries) {
+        toast(bulkActionSummary(action, targetIds.length), {
+          duration: 5000,
+          action: {
+            label: '되돌리기',
+            onClick: async () => {
+              const result = await restoreUndo(
+                undoEntries,
+                { updatePlayer, setAttending, setReadyMany },
+                action === 'unattend' ? 'unattend' : 'rest',
+                () => playersRef.current,
+              );
+              const message = undoMessage(result);
+              if (message?.ok) toast.success(message.text);
+              else if (message) toast.error(message.text);
+            },
+          },
+        });
+      } else {
+        toast.success(bulkActionSummary(action, targetIds.length));
+      }
     },
     [players, readyIds, updatePlayer, setAttending, setReadyMany, dropPickedPlayers],
   );
@@ -547,28 +587,40 @@ export default function GameManagerPage() {
   const queuedCount = players.filter((p) => p.status === 'queued').length;
 
   const mobileTabs = [
-    { key: 'players', label: '인원', badge: attendingCount },
-    { key: 'pick', label: '팀뽑기' },
-    { key: 'queue', label: '대기', badge: queue.length },
-    { key: 'courts', label: '코트', badge: `${courts.filter((c) => c.playerIds !== null).length}/${courts.length}` },
+    { key: 'players', label: '① 인원', badge: attendingCount },
+    { key: 'pick', label: '② 팀 뽑기', badge: selectedPlayers.length > 0 ? `${selectedPlayers.length}/4` : '' },
+    { key: 'queue', label: '③ 대기', badge: `${queue.length}게임` },
+    {
+      key: 'courts',
+      label: '④ 코트',
+      badge: `${courts.filter((c) => c.playerIds !== null).length}/${courts.length}`,
+    },
   ];
   /** 모바일에서 현재 탭이 아닌 섹션은 숨긴다(언마운트하지 않음 — 직접 선택 중인 선수 등 상태 보존). */
   const mobileOnly = (section: MobileSection) => (mobileTab === section ? '' : 'hidden md:block');
 
   return (
-    <div className={`container mx-auto px-3 py-4 max-w-4xl ${MOBILE_TAB_BAR_PADDING}`}>
-      {/* Header */}
-      <div className="mb-4 flex items-center justify-between">
-        <Button variant="ghost" size="sm" onClick={() => router.back()}>
-          <ArrowLeft className="h-4 w-4 mr-2" />
+    <div className={`container mx-auto px-3 py-4 max-w-4xl max-md:px-0 max-md:py-0 ${MOBILE_TAB_BAR_PADDING}`}>
+      {/* Header (모바일: 52px 한 줄로 압축, 목록은 화면 가장자리까지) */}
+      <div className="mb-4 flex items-center justify-between max-md:mb-0 max-md:h-[52px] max-md:border-b max-md:bg-white max-md:pl-2 max-md:pr-1">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => router.back()}
+          aria-label="뒤로"
+          className="max-md:h-11 max-md:w-11"
+        >
+          <ArrowLeft className="h-4 w-4 mr-2 max-md:mr-0" />
         </Button>
-        <h1 className="text-xl md:text-2xl font-bold">번개 게임 관리</h1>
-        <Button variant="ghost" size="sm" onClick={() => setIsMoreSheetOpen(true)} className="text-xs">
+        <h1 className="text-xl md:text-2xl font-bold max-md:text-base">번개 게임 관리</h1>
+        <Button variant="ghost" size="sm" onClick={() => setIsMoreSheetOpen(true)} className="text-xs max-md:h-11">
           게임 기록 · 초기화
         </Button>
       </div>
 
-      <MigrateBanner hasPlayers={players.length > 0} onOpenModal={() => setIsMigrateModalOpen(true)} />
+      <div className="max-md:px-3">
+        <MigrateBanner hasPlayers={players.length > 0} onOpenModal={() => setIsMigrateModalOpen(true)} />
+      </div>
 
       {/* Section 1: Player List */}
       <Collapsible
@@ -576,9 +628,9 @@ export default function GameManagerPage() {
         onOpenChange={() => toggleSection('playerList')}
         className={mobileOnly('players')}
       >
-        <Card className="mb-3">
+        <Card className={`mb-3 ${MOBILE_FLAT_CARD} max-md:mb-0`}>
           <CollapsibleTrigger asChild>
-            <CardHeader className="pb-3 cursor-pointer select-none hover:bg-gray-50 rounded-t-lg transition-colors">
+            <CardHeader className="pb-3 cursor-pointer select-none hover:bg-gray-50 rounded-t-lg transition-colors max-md:hidden">
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-base md:text-lg">
                   인원 풀 (참석 {attendingCount}/{players.length}명)
@@ -599,13 +651,13 @@ export default function GameManagerPage() {
             </CardHeader>
           </CollapsibleTrigger>
           <CollapsibleContent forceMount className={COLLAPSIBLE_MOBILE_OPEN}>
-            <CardContent className="pt-0">
+            <CardContent className="pt-0 max-md:px-0">
               <PlayerPoolActions
                 players={players}
                 filter={attendanceFilter}
                 onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
                 onAddPlayerClick={() => setIsAddPlayerModalOpen(true)}
-                className="mb-3"
+                className="mb-3 max-md:hidden"
               />
               <PlayerList
                 players={players}
@@ -618,6 +670,7 @@ export default function GameManagerPage() {
                 readyIds={readyIds}
                 queuedPlayerIds={queuedPlayerIds}
                 onBulkAction={handleBulkAction}
+                onGoToPick={goToPickTab}
               />
             </CardContent>
           </CollapsibleContent>
@@ -630,9 +683,9 @@ export default function GameManagerPage() {
         onOpenChange={() => toggleSection('teamPicker')}
         className={mobileOnly('pick')}
       >
-        <Card className="mb-3">
+        <Card className={`mb-3 ${MOBILE_FLAT_CARD} max-md:mb-0`}>
           <CollapsibleTrigger asChild>
-            <CardHeader className="pb-3 cursor-pointer select-none hover:bg-gray-50 rounded-t-lg transition-colors">
+            <CardHeader className="pb-3 cursor-pointer select-none hover:bg-gray-50 rounded-t-lg transition-colors max-md:hidden">
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-base md:text-lg">팀 뽑기</CardTitle>
                 <div className="flex items-center gap-2 shrink-0">
@@ -658,7 +711,7 @@ export default function GameManagerPage() {
             </CardHeader>
           </CollapsibleTrigger>
           <CollapsibleContent forceMount className={COLLAPSIBLE_MOBILE_OPEN}>
-            <CardContent className="pt-0">
+            <CardContent className="pt-0 max-md:px-0">
               <CustomTeamPicker
                 players={players}
                 games={games}
@@ -687,9 +740,9 @@ export default function GameManagerPage() {
         onOpenChange={() => toggleSection('queue')}
         className={mobileOnly('queue')}
       >
-        <Card className="mb-3">
+        <Card className={`mb-3 ${MOBILE_FLAT_CARD} max-md:mb-0`}>
           <CollapsibleTrigger asChild>
-            <CardHeader className="pb-3 cursor-pointer select-none hover:bg-gray-50 rounded-t-lg transition-colors">
+            <CardHeader className="pb-3 cursor-pointer select-none hover:bg-gray-50 rounded-t-lg transition-colors max-md:hidden">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-base md:text-lg">
                   대기열
@@ -705,7 +758,7 @@ export default function GameManagerPage() {
             </CardHeader>
           </CollapsibleTrigger>
           <CollapsibleContent forceMount className={COLLAPSIBLE_MOBILE_OPEN}>
-            <CardContent className="pt-0">
+            <CardContent className="pt-0 max-md:px-0">
               <GameQueue
                 queue={queue}
                 courts={courts}
@@ -726,9 +779,9 @@ export default function GameManagerPage() {
         onOpenChange={() => toggleSection('courtManager')}
         className={mobileOnly('courts')}
       >
-        <Card className="mb-3">
+        <Card className={`mb-3 ${MOBILE_FLAT_CARD} max-md:mb-0`}>
           <CollapsibleTrigger asChild>
-            <CardHeader className="pb-3 cursor-pointer select-none hover:bg-gray-50 rounded-t-lg transition-colors">
+            <CardHeader className="pb-3 cursor-pointer select-none hover:bg-gray-50 rounded-t-lg transition-colors max-md:hidden">
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-base md:text-lg">
                   코트 관리
@@ -759,7 +812,7 @@ export default function GameManagerPage() {
             </CardHeader>
           </CollapsibleTrigger>
           <CollapsibleContent forceMount className={COLLAPSIBLE_MOBILE_OPEN}>
-            <CardContent className="pt-0">
+            <CardContent className="pt-0 max-md:px-0">
               <CourtManager
                 courts={courts}
                 players={players}
@@ -774,6 +827,10 @@ export default function GameManagerPage() {
                 highlight={courtArrival.arrival}
                 onAssignNext={handleAssignNext}
                 canAssignNext={nextAssignable !== null}
+                onRequestAdd={() => {
+                  if (!openSections.courtManager) toggleSection('courtManager');
+                  setIsAddingCourt(true);
+                }}
               />
             </CardContent>
           </CollapsibleContent>

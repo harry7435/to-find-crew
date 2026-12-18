@@ -128,3 +128,10 @@
   queued", the queue card's wait badge doesn't use it: `GameQueue`/`SpectatorBoard` show
   `최장 {elapsed}` from the earliest `waitingSince` among members who aren't `playing`
   (`getLongestRestSince` in `src/utils/queueWait.ts`), hidden when no member qualifies.
+
+## 모바일(<md) 전용 트리와 되돌리기
+
+- `PlayerList`, `CustomTeamPicker`, `GameQueue`, `CourtManager`는 `useIsMobile()`(`(width < 48rem)`, Tailwind `max-md`와 같은 경계)로 모바일 전용 트리를 따로 그린다. 서버 스냅샷은 `false`라 데스크톱 동작은 그대로이고, 모바일에서만 hydration 직후 한 번 바뀐다. 그래서 `if (isMobile) return …` 뒤에 훅을 두면 안 된다.
+- 모바일 인원 행은 탭해도 아무 일 없고(스크롤 중 오탭 방지), 수정은 연필 버튼, 일괄 변경은 `선택` 모드에서만 한다.
+- 휴식·참석 해제는 확인창 대신 실행 후 되돌리기 토스트를 띄운다(`src/utils/bulkUndo.ts`). 되돌릴 값은 쓰기 전에 복사해 두고, 되돌리는 시점에 그 선수가 아직 "방금 바꾼 상태"일 때만 복원한다. `/game-manager`는 status를 직접 저장하므로, 이 검사를 빼면 그사이 대기열에 들어간 선수가 쉬는 중으로 돌아가 두 게임에 들어갈 수 있다.
+- 코트 삭제는 확인창을 기다리는 동안 배정이 끼어들 수 있어서, 확인 뒤 최신 courts(ref)로 다시 보고, 보드에서는 `removeCourt`가 DB의 `playing` 게임까지 확인한다(`board_games.court_id`는 ON DELETE SET NULL이라 지워지면 게임이 코트 없이 남는다).

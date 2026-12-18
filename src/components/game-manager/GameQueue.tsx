@@ -1,14 +1,21 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { QueueItem, Court, Player } from '@/hooks/useGameManager';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Clock, X, Play, ChevronUp, ChevronDown } from 'lucide-react';
+import { Clock, X, Play, ChevronUp, ChevronDown, MoreHorizontal } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { formatWaiting } from '@/utils/formatElapsed';
 import { getLongestRestSince } from '@/utils/queueWait';
 import { useTicker } from '@/hooks/useTicker';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import TeamCourtBox from '@/components/game-manager/TeamCourtBox';
 import { Arrival, scrollToArrival } from '@/hooks/useArrivalHighlight';
 
@@ -42,6 +49,9 @@ export default function GameQueue({
   highlight = null,
 }: GameQueueProps) {
   const now = useTicker();
+  const isMobile = useIsMobile();
+  /** 모바일: '다른 코트 고르기'를 펼친 대기 게임 id (한 번에 하나) */
+  const [courtPickId, setCourtPickId] = useState<string | null>(null);
   const itemRefs = useRef(new Map<string, HTMLDivElement>());
 
   useEffect(() => {
@@ -50,6 +60,195 @@ export default function GameQueue({
   const freeCourts = courts.filter((c) => c.playerIds === null);
 
   const getPlayer = (id: string): Player => players.find((p) => p.id === id) ?? { ...UNKNOWN_PLAYER, id };
+
+  if (isMobile) {
+    return (
+      <div>
+        <div className="flex flex-col gap-1 px-4 pb-3 pt-4">
+          <h2 className="text-xl font-bold">대기열 {queue.length}게임</h2>
+          {queue.length > 0 && (
+            <p className="text-[13px] text-gray-600">
+              {freeCourts.length > 0
+                ? `빈 코트 ${freeCourts.length}개. 맨 앞 게임부터 넣으세요`
+                : '빈 코트가 없어요. 게임이 끝나면 넣을 수 있어요'}
+            </p>
+          )}
+        </div>
+        {queue.length === 0 && (
+          <div className="px-4 py-6 text-center text-gray-500">
+            <p className="text-sm">대기 중인 게임이 없습니다</p>
+            <p className="mt-1 text-xs">팀 뽑기에서 4명을 대기열에 넣으면 여기에 쌓입니다</p>
+          </div>
+        )}
+        <div className="flex flex-col gap-3 px-4">
+          <AnimatePresence initial={false}>
+            {queue.map((item, idx) => {
+              const restSince = getLongestRestSince(item.playerIds, getPlayer);
+              const restLabel = restSince ? formatWaiting(restSince, now) : null;
+              const isItemAssigning = assigning?.queueItemId === item.id;
+              const moveLocked = moving !== null || isItemAssigning;
+              const isHighlighted = highlight?.id === item.id;
+              const busyNames = item.playerIds
+                .map(getPlayer)
+                .filter((p) => p.status === 'playing')
+                .map((p) => p.name);
+              const locked = assigning !== null || moving === item.id || busyNames.length > 0;
+              const [firstCourt, ...otherCourts] = freeCourts;
+              const pickOpen = courtPickId === item.id;
+              return (
+                <motion.div
+                  key={item.id}
+                  data-testid="queue-item"
+                  layout
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, x: 24, transition: { duration: 0.25 } }}
+                  ref={(el: HTMLDivElement | null) => {
+                    if (el) itemRefs.current.set(item.id, el);
+                    else itemRefs.current.delete(item.id);
+                  }}
+                  className={`relative flex scroll-mt-20 scroll-mb-[calc(5rem+env(safe-area-inset-bottom))] flex-col gap-2.5 rounded-[14px] border bg-white p-3 ${
+                    isHighlighted ? 'border-amber-400 bg-amber-50' : idx === 0 ? 'border-violet-200' : 'border-gray-200'
+                  }`}
+                >
+                  {isHighlighted && (
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute inset-0 rounded-[14px] ring-2 ring-amber-400 motion-safe:animate-pulse"
+                    />
+                  )}
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-violet-600 text-[13px] font-bold text-white">
+                      {idx + 1}
+                    </span>
+                    {restLabel && (
+                      <span className="min-w-0 truncate whitespace-nowrap text-[13px] text-violet-800">
+                        최장 {restLabel} 쉼
+                      </span>
+                    )}
+                    {isHighlighted && (
+                      <Badge className="min-w-0 truncate whitespace-nowrap bg-amber-500 text-xs text-white">
+                        {highlight?.label}
+                      </Badge>
+                    )}
+                    <span className="flex-1" />
+                    {onMove && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onMove(item.id, 'up')}
+                          disabled={idx === 0 || moveLocked}
+                          aria-label="위로 이동"
+                          className="flex h-11 w-11 shrink-0 items-center justify-center text-gray-500 disabled:opacity-30"
+                        >
+                          <ChevronUp className="h-5 w-5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onMove(item.id, 'down')}
+                          disabled={idx === queue.length - 1 || moveLocked}
+                          aria-label="아래로 이동"
+                          className="flex h-11 w-11 shrink-0 items-center justify-center text-gray-500 disabled:opacity-30"
+                        >
+                          <ChevronDown className="h-5 w-5" />
+                        </button>
+                      </>
+                    )}
+                    <DropdownMenu modal={false}>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label="대기 게임 메뉴"
+                          disabled={isItemAssigning}
+                          className="flex h-11 w-11 shrink-0 items-center justify-center text-gray-500 disabled:opacity-30"
+                        >
+                          <MoreHorizontal className="h-5 w-5" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          onSelect={() => onRemove(item.id)}
+                          className="h-11 text-red-600 focus:text-red-700"
+                        >
+                          <X className="h-4 w-4" />
+                          대기 취소
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                  <TeamCourtBox
+                    players={item.playerIds.map(getPlayer) as [Player, Player, Player, Player]}
+                    size="roomy"
+                  />
+                  {!firstCourt ? (
+                    <p className="py-1 text-center text-[13px] text-gray-500">
+                      빈 코트가 없습니다. 게임 종료 또는 코트 추가 필요
+                    </p>
+                  ) : busyNames.length > 0 ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="min-h-12 rounded-xl bg-gray-200 px-3 text-sm font-medium text-gray-600"
+                    >
+                      {busyNames.join('·')} 게임 끝나면 시작
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onAssignCourt(item.id, firstCourt.id)}
+                        disabled={locked}
+                        className="flex h-12 items-center justify-center gap-2 rounded-xl bg-gray-900 text-base font-bold text-white disabled:opacity-50"
+                      >
+                        {isItemAssigning && assigning?.courtId === firstCourt.id ? (
+                          '배정 중…'
+                        ) : (
+                          <>
+                            <Play className="h-4 w-4 fill-current" />
+                            {firstCourt.name}에서 시작
+                          </>
+                        )}
+                      </button>
+                      {otherCourts.length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            aria-expanded={pickOpen}
+                            onClick={() => setCourtPickId(pickOpen ? null : item.id)}
+                            className="flex h-11 items-center justify-center gap-1 text-[13px] text-gray-600"
+                          >
+                            다른 코트 고르기
+                            <ChevronDown
+                              className={`h-3.5 w-3.5 transition-transform ${pickOpen ? 'rotate-180' : ''}`}
+                            />
+                          </button>
+                          {pickOpen && (
+                            <div className="grid grid-cols-2 gap-2">
+                              {otherCourts.map((court) => (
+                                <button
+                                  key={court.id}
+                                  type="button"
+                                  onClick={() => onAssignCourt(item.id, court.id)}
+                                  disabled={locked}
+                                  className="h-11 rounded-xl border border-gray-300 bg-white text-sm font-medium disabled:opacity-50"
+                                >
+                                  {isItemAssigning && assigning?.courtId === court.id ? '배정 중…' : court.name}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </>
+                  )}
+                </motion.div>
+              );
+            })}
+          </AnimatePresence>
+        </div>
+      </div>
+    );
+  }
 
   // 마지막 항목의 exit 애니메이션이 재생되도록 AnimatePresence는 항상 마운트해 둔다 (빈 상태 조기 return 금지)
   return (

@@ -548,6 +548,16 @@ export function useBoardRealtime(sessionId: string) {
 
   const removeCourt = useCallback(
     async (id: string): Promise<boolean> => {
+      // court_id는 ON DELETE SET NULL이라, 게임이 올라간 코트를 지우면 게임이 코트 없이 playing으로 남는다.
+      // 스냅샷은 늦을 수 있으니(다른 운영자의 배정) DB에서 직접 확인한다.
+      const { data: live, error: liveError } = await supabase
+        .from('board_games')
+        .select('id')
+        .eq('court_id', id)
+        .eq('status', 'playing')
+        .limit(1);
+      if (liveError) return fail('코트 삭제에 실패했습니다', liveError);
+      if (live && live.length > 0) return fail('게임중인 코트는 삭제할 수 없습니다');
       const { error } = await supabase.from('courts').delete().eq('id', id);
       if (error) {
         return fail('코트 삭제에 실패했습니다', error);

@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Star, Check, Clock, Trophy } from 'lucide-react';
 import { formatWaiting } from '@/utils/formatElapsed';
 import { useTicker } from '@/hooks/useTicker';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import TeamCourtBox from '@/components/game-manager/TeamCourtBox';
 import TeamPickActions from '@/components/game-manager/TeamPickActions';
 
@@ -97,6 +98,7 @@ export default function CustomTeamPicker({
   queuedPlayerIds,
 }: CustomTeamPickerProps) {
   const now = useTicker();
+  const isMobile = useIsMobile();
   const [sort, setSort] = useState<SortOption>('wait');
 
   const sortPlayers = (list: Player[]) =>
@@ -193,6 +195,215 @@ export default function CustomTeamPicker({
   const isComplete = selectedPlayers.length === 4;
   const showList = !isComplete || isEditingSelection;
   const b = boundedOnDesktop;
+
+  if (isMobile) {
+    const SORTS: SortOption[] = ['wait', 'name', 'game'];
+    const SORT_LABEL: Record<SortOption, string> = { wait: '대기시간순', name: '가나다순', game: '게임수순' };
+    const SORT_HINT: Record<SortOption, string> = {
+      wait: '오래 쉰 순서예요. 탭해서 고르세요',
+      name: '이름순이에요. 탭해서 고르세요',
+      game: '게임이 적은 순서예요. 탭해서 고르세요',
+    };
+    const cycleSort = () => setSort((cur) => SORTS[(SORTS.indexOf(cur) + 1) % SORTS.length]);
+
+    // 선택해도 행 높이가 변하지 않도록 높이를 고정하고, 선택 표시는 배경과 체크 칸만 바꾼다.
+    const renderMobileRow = (player: Player) => {
+      const isSelected = selectedPlayers.some((p) => p.id === player.id);
+      const canSelect = selectedPlayers.length < 4 || isSelected;
+      const waitingLabel = formatWaiting(player.waitingSince, now);
+      const meta = [player.skillLevel, `${getGameCount(player.id, games)}게임`].filter(Boolean).join(' · ');
+      return (
+        <button
+          key={player.id}
+          type="button"
+          aria-pressed={isSelected}
+          onClick={() => handleTogglePlayer(player)}
+          disabled={!canSelect}
+          className={`flex h-[60px] w-full items-center gap-2 border-b border-gray-100 px-4 text-left ${
+            isSelected ? 'bg-blue-50' : 'bg-white'
+          } ${canSelect ? '' : 'opacity-50'}`}
+        >
+          <span
+            aria-hidden
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded border ${
+              isSelected ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white'
+            }`}
+          >
+            {isSelected && <Check className="h-4 w-4" />}
+          </span>
+          <span className={`min-w-0 truncate text-base font-medium ${getGenderColor(player.gender)}`}>
+            {player.pinned === true && <span aria-label="필수 포함">★ </span>}
+            {player.name}
+          </span>
+          <span className="shrink-0 text-xs text-gray-500">{meta}</span>
+          <span className="flex-1" />
+          {player.status === 'playing' && (
+            <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">게임중</span>
+          )}
+          {waitingLabel && <span className="shrink-0 text-[13px] text-blue-800">{waitingLabel}</span>}
+        </button>
+      );
+    };
+
+    const pickedCount = selectedPlayers.length;
+    return (
+      <div className="flex flex-col">
+        <div className="flex flex-col gap-0.5 px-4 pb-2.5 pt-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-bold">선수 4명 고르기</h2>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={includePlaying}
+              onClick={() => onIncludePlayingChange(!includePlaying)}
+              className="flex h-11 items-center gap-2 text-[13px] text-gray-700"
+            >
+              게임중 포함
+              <span
+                aria-hidden
+                className={`relative inline-block h-[26px] w-11 rounded-full transition-colors ${
+                  includePlaying ? 'bg-blue-600' : 'bg-gray-300'
+                }`}
+              >
+                <span
+                  className={`absolute top-[3px] h-5 w-5 rounded-full bg-white transition-all ${
+                    includePlaying ? 'left-[21px]' : 'left-[3px]'
+                  }`}
+                />
+              </span>
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <p className="min-w-0 text-[13px] text-gray-600">
+              {showList ? SORT_HINT[sort] : '선수를 탭한 뒤 다른 선수를 탭하면 자리가 바뀝니다'}
+            </p>
+            {showList && (
+              <button type="button" onClick={cycleSort} className="h-11 shrink-0 px-1 text-[13px] text-blue-600">
+                {SORT_LABEL[sort]} 순서 바꾸기
+              </button>
+            )}
+          </div>
+        </div>
+
+        {!showList ? (
+          <div className="px-4">
+            <TeamCourtBox
+              players={selectedPlayers as [Player, Player, Player, Player]}
+              size="hero"
+              interactive
+              onChange={onSelectedPlayersChange}
+              showPartnerCounts
+              games={games}
+            />
+          </div>
+        ) : (
+          <div className="border-t border-gray-100">
+            {eligibleCount < 4 && (
+              <div className="flex flex-col items-center gap-2 px-4 py-4 text-center">
+                <p className="text-sm text-gray-500">
+                  {!includePlaying && canReachWithPlaying
+                    ? `쉬는 선수가 ${eligibleCount}명뿐이에요. 위의 '게임중 포함'을 켜면 게임중인 선수도 고를 수 있어요`
+                    : absentCount > 0
+                      ? `참석한 선수가 부족해요 (고를 수 있는 선수 ${eligibleCount}명)`
+                      : `고를 수 있는 선수가 부족해요 (${eligibleCount}명)`}
+                </p>
+                {queuedPlayerIds.size > 0 && <p className="text-xs text-gray-400">대기열에 있는 선수는 제외돼요</p>}
+                {onOpenAttendancePicker && absentCount > 0 && (
+                  <Button variant="secondary" className="h-11" onClick={onOpenAttendancePicker}>
+                    미참석 {absentCount}명 중 참석자 체크
+                  </Button>
+                )}
+              </div>
+            )}
+            {activePlayers.length > 0 && (
+              <div role="group" aria-label="쉬는 선수">
+                {activePlayers.map(renderMobileRow)}
+              </div>
+            )}
+            {playingPlayers.length > 0 && (
+              <div role="group" aria-label="게임중 — 끝나면 바로 다음 게임">
+                <p className="bg-gray-50 px-4 py-1.5 text-xs font-medium text-gray-500">
+                  게임중 — 끝나면 바로 다음 게임
+                </p>
+                {playingPlayers.map(renderMobileRow)}
+              </div>
+            )}
+          </div>
+        )}
+        <div aria-hidden className="h-52" />
+
+        <div
+          role="region"
+          aria-label="팀 뽑기 작업"
+          className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 flex flex-col gap-2 border-t border-gray-200 bg-white px-4 py-2.5 shadow-[0_-4px_12px_rgba(0,0,0,0.05)]"
+        >
+          <div className="flex items-center justify-between text-[13px]">
+            <span className="font-bold">{pickedCount}/4명 골랐어요</span>
+            <div className="flex items-center">
+              {isComplete && !isEditingSelection && (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => onEditingSelectionChange(true)}
+                  className="h-11 px-2 text-blue-600 disabled:opacity-40"
+                >
+                  선수 바꾸기
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={pickedCount === 0 || isSubmitting}
+                onClick={onCancel}
+                className="h-11 px-2 text-gray-600 disabled:opacity-40"
+              >
+                비우기
+              </button>
+            </div>
+          </div>
+          <div className="flex gap-1.5">
+            {[0, 1, 2, 3].map((i) => {
+              const picked = selectedPlayers[i];
+              return picked ? (
+                <span
+                  key={picked.id}
+                  className={`flex h-9 min-w-0 flex-1 items-center justify-center truncate rounded-lg px-1 text-[13px] font-medium ${
+                    picked.gender === 'female' ? 'bg-pink-50 text-pink-700' : 'bg-blue-50 text-blue-700'
+                  }`}
+                >
+                  <span className="truncate">{picked.name}</span>
+                </span>
+              ) : (
+                <span
+                  key={`empty-${i}`}
+                  className="flex h-9 min-w-0 flex-1 items-center justify-center truncate rounded-lg border-[1.5px] border-dashed border-slate-300 px-1 text-[13px] text-gray-500"
+                >
+                  한 명 더
+                </span>
+              );
+            })}
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onRandomPick}
+              disabled={randomDisabled || isSubmitting}
+              className="h-12 flex-1 rounded-xl border border-gray-300 bg-white text-[15px] font-medium disabled:opacity-40"
+            >
+              {isRandomResult ? '다시 뽑기' : '랜덤으로 채우기'}
+            </button>
+            <button
+              type="button"
+              onClick={onConfirm}
+              disabled={!isComplete || isSubmitting}
+              className="h-12 flex-[1.3] rounded-xl bg-gray-900 text-[15px] font-bold text-white disabled:bg-gray-400"
+            >
+              {isSubmitting ? '대기열에 넣는 중…' : '대기열에 넣기'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`flex flex-col gap-3 ${b ? 'md:h-full md:min-h-0' : ''}`}>
