@@ -390,7 +390,6 @@ export default function GameQueue({
                           </Button>
                           {otherCourts.length > 0 && (
                             <>
-                              <span className="text-xs text-gray-400 ml-1">다른 코트</span>
                               {otherCourts.map((court) => {
                                 const isThisButton = isItemAssigning && assigning?.courtId === court.id;
                                 return (
