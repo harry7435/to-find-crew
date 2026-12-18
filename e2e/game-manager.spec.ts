@@ -185,7 +185,7 @@ test.describe('모바일 하단 탭', () => {
     await page.getByRole('button', { name: '대기열에 넣기' }).click();
     await expect(tabOf(page, '대기')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByText('방금 추가 · 1번째')).toBeVisible();
-    await page.getByRole('button', { name: /코트 1에서 시작/ }).click();
+    await page.getByRole('button', { name: '코트 1', exact: true }).click();
     await expect(tabOf(page, '코트')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByText('게임 시작', { exact: true })).toBeVisible();
   });
@@ -382,7 +382,7 @@ test.describe('게임중 선수를 다음 대기열에', () => {
       const blocked = page.getByRole('button', { name: /게임 끝나면 시작$/ });
       await expect(blocked).toHaveCount(1);
       await expect(blocked).toBeDisabled();
-      await expect(page.getByRole('button', { name: /에서 시작$/ })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^코트 \d+$/ })).toHaveCount(0);
     } else {
       await expect(page.getByText(/^게임중: .+ · 끝나면 배정할 수 있어요$/).filter({ visible: true })).toHaveCount(1);
       const assignToCourt2 = page.getByRole('button', { name: /코트 2/ }).filter({ visible: true });
@@ -485,6 +485,65 @@ test.describe('팀 뽑기: 선택 목록 + 랜덤 채우기', () => {
     }
     // 고정이 아닌 자리는 실제로 바뀐다(고정 2명 외에 3명 이상이 등장)
     expect(others.size).toBeGreaterThan(2);
+  });
+
+  test('모바일 정렬: 3개 옵션이 항상 보이고 44px이며, 누르면 순서와 안내 문구가 바뀐다', async ({ page }, testInfo) => {
+    test.skip(!isMobile(testInfo), '모바일 전용 분할 버튼');
+    await registerPlayers(page, ['다', '가', '나', '라']);
+    await gotoTab(page, testInfo, '팀뽑기');
+    const group = page.getByRole('group', { name: '정렬' });
+    await expect(page.getByText('정렬', { exact: true })).toBeVisible();
+    await expect(page.getByText('순서 바꾸기')).toHaveCount(0);
+    for (const label of ['대기시간순', '가나다순', '게임수순']) {
+      const o = group.getByRole('button', { name: label });
+      await expect(o).toBeVisible();
+      await expect.poll(async () => (await o.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    await expect(group.getByRole('button', { name: '대기시간순' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('오래 쉰 선수가 위에 있어요. 탭해서 고르세요')).toBeVisible();
+    const rows = page.locator('button[class*="h-[60px]"]:visible');
+    await expect(rows).toHaveCount(4);
+    // 전제: 대기시간순에서는 '가'가 맨 위가 아니다
+    await expect(rows.first()).not.toContainText('가');
+    await group.getByRole('button', { name: '가나다순' }).click();
+    await expect(group.getByRole('button', { name: '가나다순' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('이름 가나다순으로 보여줘요. 탭해서 고르세요')).toBeVisible();
+    await expect(rows.first()).toContainText('가');
+  });
+
+  test('슬롯 바: 비었을 땐 선수 1~4가 스크롤 없이 보이고, 2명을 고르고 채워도 그 2명이 남아 4명이 된다', async ({
+    page,
+  }, testInfo) => {
+    await registerPlayers(page, NAMES);
+    await gotoTab(page, testInfo, '팀뽑기');
+    const bar = page.getByRole('region', { name: '팀 뽑기 작업' });
+    for (const n of [1, 2, 3, 4]) await expect(bar.getByText(`선수 ${n}`, { exact: true })).toBeVisible();
+    // 스크롤하지 않아도 뷰포트 안에 있다
+    if (isMobile(testInfo)) await expect(bar).toBeInViewport({ ratio: 1 });
+    // /game-manager 데스크톱은 패널이 페이지 아래쪽에서 시작해 바 아래 여백이 조금 잘린다. 슬롯 줄과 버튼이 보이면 된다
+    else {
+      await expect(bar.getByText('선수 4', { exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(bar.getByRole('button', { name: '랜덤으로 채우기' })).toBeInViewport({ ratio: 1 });
+    }
+    await cardOf(page, testInfo, 'Ann').click();
+    await cardOf(page, testInfo, 'Bob').click();
+    await expect(bar.getByText('2/4명 골랐어요')).toBeVisible();
+    await expect(bar.getByText('Ann', { exact: true })).toBeVisible();
+    await expect(bar.getByText('Bob', { exact: true })).toBeVisible();
+    await randomButton(page, testInfo).click();
+    await expect(bar.getByText('4/4명 골랐어요')).toBeVisible();
+    await expect(bar.getByText('Ann', { exact: true })).toBeVisible();
+    await expect(bar.getByText('Bob', { exact: true })).toBeVisible();
+    await expect(bar.getByText(/^선수 [1-4]$/)).toHaveCount(0);
+    await expect(bar.getByRole('button', { name: '다시 뽑기' })).toBeVisible();
+    // 다시 뽑아도 직접 고른 2명은 그대로다 (남는 자리는 무작위라 한 번으로는 우연히 통과할 수 있어 여러 번 뽑는다)
+    for (let i = 0; i < 6; i++) {
+      await bar.getByRole('button', { name: '다시 뽑기' }).click();
+      await expect(bar.getByText('Ann', { exact: true })).toBeVisible();
+      await expect(bar.getByText('Bob', { exact: true })).toBeVisible();
+      await expect(bar.getByText('4/4명 골랐어요')).toBeVisible();
+    }
+    await expect(bar.getByRole('button', { name: '선수 바꾸기' })).toBeVisible();
   });
 
   test('4명을 직접 고르면 랜덤 버튼이 꺼진다', async ({ page }, testInfo) => {
@@ -965,7 +1024,7 @@ test.describe('모바일 운영 흐름', () => {
     expect(tabBox!.y + tabBox!.height).toBeLessThanOrEqual(viewport.height + 1);
     await expect(confirm).toBeDisabled();
     await expect(pickBar.getByText('0/4명 골랐어요')).toBeVisible();
-    await expect(pickBar.getByText('한 명 더')).toHaveCount(4);
+    for (const n of [1, 2, 3, 4]) await expect(pickBar.getByText(`선수 ${n}`, { exact: true })).toBeVisible();
 
     // 선택해도 행 높이가 변하지 않는다
     const before = (await rows.nth(0).boundingBox())!.height;
@@ -976,7 +1035,8 @@ test.describe('모바일 운영 흐름', () => {
     // 3명까지는 꺼져 있고, 바의 슬롯에 고른 이름이 들어간다
     await expect(pickBar.getByText('3/4명 골랐어요')).toBeVisible();
     await expect(confirm).toBeDisabled();
-    await expect(pickBar.getByText('한 명 더')).toHaveCount(1);
+    await expect(pickBar.getByText(/^선수 [1-4]$/)).toHaveCount(1);
+    await expect(pickBar.getByText('선수 4', { exact: true })).toBeVisible();
     await rows.nth(3).click();
     await expect(pickBar.getByText('4/4명 골랐어요')).toBeVisible();
     await expect(confirm).toBeEnabled();
@@ -998,7 +1058,6 @@ test.describe('모바일 운영 흐름', () => {
     await page.getByRole('button', { name: '랜덤으로 채우기' }).click();
     await page.getByRole('button', { name: '대기열에 넣기' }).click();
     // 가운데 코트(코트 2)에 배정한다
-    await page.getByRole('button', { name: '다른 코트 고르기' }).click();
     await page.getByRole('button', { name: '코트 2', exact: true }).click();
     await expect(tabOf(page, '코트')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('heading', { name: '코트 3개 · 게임중 1' })).toBeVisible();
@@ -1066,7 +1125,7 @@ test.describe('모바일 운영 흐름', () => {
     await expect(page.getByRole('button', { name: '코트 2 삭제' })).toHaveCount(0);
   });
 
-  test('대기 탭: 시작 버튼은 48px, 다른 코트는 펼쳐야 보이고, 배정하면 코트 탭으로 간다', async ({ page }) => {
+  test('대기 탭: 빈 코트는 모두 같은 outline 버튼(48px 이상)이고, 배정하면 코트 탭으로 간다', async ({ page }) => {
     await registerPlayers(page, ['가', '나', '다', '라']);
     await tabOf(page, '코트').click();
     await addCourt(page);
@@ -1075,21 +1134,29 @@ test.describe('모바일 운영 흐름', () => {
     await page.getByRole('button', { name: '랜덤으로 채우기' }).click();
     await page.getByRole('button', { name: '대기열에 넣기' }).click();
     await expect(page.getByRole('heading', { name: '대기열 1게임' })).toBeVisible();
-    await expect(page.getByText('빈 코트 2개. 맨 앞 게임부터 넣으세요')).toBeVisible();
-    const start = page.getByRole('button', { name: '코트 1에서 시작' });
+    await expect(page.getByText('빈 코트 2개. 맨 앞 게임부터')).toBeVisible();
+    // 빈 코트는 전부 펼쳐져 있고, 어느 하나도 강조(어두운 배경)되지 않는다
+    const court1 = page.getByRole('button', { name: '코트 1', exact: true });
+    const court2 = page.getByRole('button', { name: '코트 2', exact: true });
+    await expect(court1).toBeVisible();
+    await expect(court2).toBeVisible();
+    await expect(page.getByRole('button', { name: /에서 시작/ })).toHaveCount(0);
+    const bg = (b: typeof court1) => b.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const bg1 = await bg(court1);
+    expect(bg1).toBe(await bg(court2));
+    // 어두운 primary가 아니다 (흰 배경)
+    expect(bg1).toBe('rgb(255, 255, 255)');
     // 카드가 들어오는 애니메이션(transform)이 끝나야 실제 크기가 잡힌다
-    await expect.poll(async () => (await start.boundingBox())!.height).toBeGreaterThanOrEqual(48);
-    // 전제: 다른 코트 버튼은 펼치기 전에는 없다
-    await expect(page.getByRole('button', { name: '코트 2', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: '다른 코트 고르기' }).click();
-    await expect(page.getByRole('button', { name: '코트 2', exact: true })).toBeVisible();
+    for (const b of [court1, court2]) {
+      await expect.poll(async () => (await b.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+    }
     for (const label of ['위로 이동', '아래로 이동', '대기 게임 메뉴']) {
       const button = page.getByRole('button', { name: label });
       // 카드가 들어오는 애니메이션(transform)이 끝나야 실제 크기가 잡힌다
       await expect.poll(async () => (await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       expect((await button.boundingBox())!.width).toBeGreaterThanOrEqual(44);
     }
-    await start.click();
+    await court2.click();
     await expect(tabOf(page, '코트')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('heading', { name: '코트 2개 · 게임중 1' })).toBeVisible();
   });
@@ -1137,7 +1204,7 @@ test.describe('모바일 운영 흐름', () => {
     await expect(dialog.getByText('코트 1을(를) 삭제하시겠습니까?')).toBeVisible();
 
     // 확인 창이 떠 있는 동안 코트 1에 대기 게임을 배정한다(다른 운영자·진행 중이던 배정을 흉내). 화면 밖 탭의 버튼에 이벤트를 보낸다.
-    await page.locator('button', { hasText: '코트 1에서 시작' }).dispatchEvent('click');
+    await page.locator('button', { hasText: /^코트 1$/ }).dispatchEvent('click');
     await dialog.getByRole('button', { name: '삭제', exact: true }).click();
 
     await expect(page.getByText('게임중인 코트는 삭제할 수 없습니다')).toBeVisible();

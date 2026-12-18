@@ -19,7 +19,6 @@ import PlayerList, {
 } from '@/components/game-manager/PlayerList';
 import PlayerEditModal from '@/components/game-manager/PlayerEditModal';
 import AttendancePickerModal from '@/components/game-manager/AttendancePickerModal';
-import TeamPickActions from '@/components/game-manager/TeamPickActions';
 import CustomTeamPicker from '@/components/game-manager/CustomTeamPicker';
 import GameHistory from '@/components/game-manager/GameHistory';
 import CourtManager from '@/components/game-manager/CourtManager';
@@ -707,20 +706,6 @@ export default function GameManagerPage() {
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-base md:text-lg">팀 뽑기</CardTitle>
                 <div className="flex items-center gap-2 shrink-0">
-                  <div className="hidden md:flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                    <TeamPickActions
-                      size="sm"
-                      className="flex items-center gap-2"
-                      isComplete={selectedPlayers.length === 4}
-                      isEditingSelection={isEditingCustomPick}
-                      isRandomResult={isRandomResult}
-                      randomDisabled={randomDisabled}
-                      onConfirm={handleConfirmPick}
-                      onRandomPick={handleRandomPick}
-                      onEditSelection={() => setIsEditingCustomPick(true)}
-                      onCancel={resetPick}
-                    />
-                  </div>
                   <ChevronDown
                     className={`h-4 w-4 text-gray-500 transition-transform duration-200 max-md:hidden ${openSections.teamPicker ? 'rotate-180' : ''}`}
                   />

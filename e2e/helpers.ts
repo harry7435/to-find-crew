@@ -42,9 +42,11 @@ export async function gotoTab(page: Page, testInfo: TestInfo, label: TabLabel) {
   await tabOf(page, label).click();
 }
 
-/** 랜덤으로 채우는 버튼. 데스크톱 '랜덤 뽑기 🎲', 모바일 하단 바 '랜덤으로 채우기'. */
-export function randomButton(page: Page, testInfo: TestInfo) {
-  return page.getByRole('button', { name: isMobile(testInfo) ? '랜덤으로 채우기' : '랜덤 뽑기 🎲' });
+/** 랜덤으로 채우는 버튼. 데스크톱 헤더와 모바일 하단 바 모두 '랜덤으로 채우기'. */
+// 데스크톱·모바일 라벨이 같아져 testInfo는 쓰지 않지만 호출부 시그니처는 유지한다
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export function randomButton(page: Page, _testInfo?: unknown) {
+  return page.getByRole('button', { name: '랜덤으로 채우기' });
 }
 
 /** 인원 탭의 참석자 일괄 설정 버튼. 데스크톱 '참석자 선택', 모바일 '참석자 체크'. */

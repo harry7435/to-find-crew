@@ -23,7 +23,6 @@ import RosterManageModal from '@/components/badminton/RosterManageModal';
 import LinkRequestsModal from '@/components/badminton/LinkRequestsModal';
 import { useLinkRequests } from '@/hooks/useLinkRequests';
 import AttendancePickerModal from '@/components/game-manager/AttendancePickerModal';
-import TeamPickActions from '@/components/game-manager/TeamPickActions';
 import CustomTeamPicker from '@/components/game-manager/CustomTeamPicker';
 import GameHistory from '@/components/game-manager/GameHistory';
 import CourtManager from '@/components/game-manager/CourtManager';
@@ -713,21 +712,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                     onOpenLinkRequests={() => setIsLinkRequestsOpen(true)}
                     onAddPlayerClick={() => setIsAddPlayerModalOpen(true)}
                   />
-                ) : (
-                  <TeamPickActions
-                    size="sm"
-                    className="flex items-center gap-2"
-                    isComplete={selectedPlayers.length === 4}
-                    isEditingSelection={isEditingCustomPick}
-                    isRandomResult={isRandomResult}
-                    randomDisabled={randomDisabled}
-                    isSubmitting={isSubmittingGame}
-                    onConfirm={handleConfirmPick}
-                    onRandomPick={handleRandomPick}
-                    onEditSelection={() => setIsEditingCustomPick(true)}
-                    onCancel={resetPick}
-                  />
-                )}
+                ) : null}
               </div>
             </div>
 

@@ -7,14 +7,14 @@
   the parent, rather than as child-local state. This is a repeated pattern, not a one-off:
   `selectedPlayers`, `isEditingSelection` (named `isEditingCustomPick` in
   `OrganizerBoard.tsx`/`game-manager/page.tsx`), and `includePlaying` all follow it — the state lives in
-  `useTeamPickSelection` (called by the parent) and both button locations render the same
-  `TeamPickActions` group (대기열에 넣기 / 랜덤 뽑기·다시 뽑기 / 선수 바꾸기 / 선택 비우기): the parent's desktop header
-  next to `TabsList`, and `CustomTeamPicker`'s own mobile-only row (the bottom `md:hidden` block).
-  `includePlaying` was lifted because the header's 랜덤 뽑기 needs the same candidate set the list
-  shows (`getPickCandidates`).
+  `useTeamPickSelection` (called by the parent). The action row (슬롯 "선수 1"–"선수 4", 랜덤으로 채우기·다시 뽑기, 대기열에 넣기,
+  선수 바꾸기, 비우기) is one component, `PickSlotBar`, rendered only by `CustomTeamPicker`: `variant="mobile"` is fixed above
+  the tab bar, `variant="desktop"` sits at the top of the picker panel (a `sticky bottom-0` bar at the end was below the fold
+  on short screens, where the board-fit lock is off and the page scrolls). The parents' headers no longer carry pick buttons. `includePlaying` was lifted because
+  the random fill needs the same candidate set the list shows (`getPickCandidates`).
 - **Team pick = one selection, random only fills it.** The 팀 뽑기 tab opens straight on the
   `CustomTeamPicker` list. Checked players (plus eligible pool-`pinned` players) are must-include;
-  랜덤 뽑기 fills the remaining slots via `fillRandomTeam`. A random result is just a full
+  랜덤으로 채우기 fills the remaining slots via `fillRandomTeam`. A random result is just a full
   `selectedPlayers`; `randomFixedIds` remembers who was fixed so 다시 뽑기 rerolls only the other
   slots, and any change to *who* is selected clears it (a TeamCourtBox position swap does not). An
   effect in the hook drops selected players who stop being candidates, so callers only need

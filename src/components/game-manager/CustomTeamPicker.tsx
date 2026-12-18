@@ -9,7 +9,7 @@ import { formatWaiting } from '@/utils/formatElapsed';
 import { useTicker } from '@/hooks/useTicker';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import TeamCourtBox from '@/components/game-manager/TeamCourtBox';
-import TeamPickActions from '@/components/game-manager/TeamPickActions';
+import PickSlotBar from '@/components/game-manager/PickSlotBar';
 
 type SortOption = 'wait' | 'name' | 'game';
 
@@ -20,7 +20,7 @@ interface CustomTeamPickerProps {
   onSelectedPlayersChange: (players: Player[]) => void;
   onConfirm: () => void;
   onCancel: () => void;
-  /** 랜덤 뽑기 — 체크한 선수는 고정하고 남은 자리를 채운다. 버튼은 PC 헤더(부모)와 모바일 하단 둘 다에 있다. */
+  /** 랜덤으로 채우기 — 체크한 선수는 고정하고 남은 자리를 채운다. 버튼은 PC 헤더(부모)와 모바일 하단 둘 다에 있다. */
   onRandomPick: () => void;
   isRandomResult: boolean;
   randomDisabled: boolean;
@@ -200,11 +200,10 @@ export default function CustomTeamPicker({
     const SORTS: SortOption[] = ['wait', 'name', 'game'];
     const SORT_LABEL: Record<SortOption, string> = { wait: '대기시간순', name: '가나다순', game: '게임수순' };
     const SORT_HINT: Record<SortOption, string> = {
-      wait: '오래 쉰 순서예요. 탭해서 고르세요',
-      name: '이름순이에요. 탭해서 고르세요',
-      game: '게임이 적은 순서예요. 탭해서 고르세요',
+      wait: '오래 쉰 선수가 위에 있어요. 탭해서 고르세요',
+      name: '이름 가나다순으로 보여줘요. 탭해서 고르세요',
+      game: '게임을 적게 한 선수가 위에 있어요. 탭해서 고르세요',
     };
-    const cycleSort = () => setSort((cur) => SORTS[(SORTS.indexOf(cur) + 1) % SORTS.length]);
 
     // 선택해도 행 높이가 변하지 않도록 높이를 고정하고, 선택 표시는 배경과 체크 칸만 바꾼다.
     const renderMobileRow = (player: Player) => {
@@ -245,7 +244,6 @@ export default function CustomTeamPicker({
       );
     };
 
-    const pickedCount = selectedPlayers.length;
     return (
       <div className="flex flex-col">
         <div className="flex flex-col gap-0.5 px-4 pb-2.5 pt-4">
@@ -273,16 +271,29 @@ export default function CustomTeamPicker({
               </span>
             </button>
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <p className="min-w-0 text-[13px] text-gray-600">
-              {showList ? SORT_HINT[sort] : '선수를 탭한 뒤 다른 선수를 탭하면 자리가 바뀝니다'}
-            </p>
-            {showList && (
-              <button type="button" onClick={cycleSort} className="h-11 shrink-0 px-1 text-[13px] text-blue-600">
-                {SORT_LABEL[sort]} 순서 바꾸기
-              </button>
-            )}
-          </div>
+          {showList && (
+            <div className="mt-1 flex items-center gap-2">
+              <span className="shrink-0 text-[13px] font-medium text-gray-500">정렬</span>
+              <div role="group" aria-label="정렬" className="grid flex-1 grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1">
+                {SORTS.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={sort === value}
+                    onClick={() => setSort(value)}
+                    className={`h-11 rounded-lg text-sm font-medium ${
+                      sort === value ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600'
+                    }`}
+                  >
+                    {SORT_LABEL[value]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <p className="mt-1 text-[13px] text-gray-600">
+            {showList ? SORT_HINT[sort] : '선수를 탭한 뒤 다른 선수를 탭하면 자리가 바뀝니다'}
+          </p>
         </div>
 
         {!showList ? (
@@ -332,81 +343,39 @@ export default function CustomTeamPicker({
         )}
         <div aria-hidden className="h-52" />
 
-        <div
-          role="region"
-          aria-label="팀 뽑기 작업"
-          className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 flex flex-col gap-2 border-t border-gray-200 bg-white px-4 py-2.5 shadow-[0_-4px_12px_rgba(0,0,0,0.05)]"
-        >
-          <div className="flex items-center justify-between text-[13px]">
-            <span className="font-bold">{pickedCount}/4명 골랐어요</span>
-            <div className="flex items-center">
-              {isComplete && !isEditingSelection && (
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => onEditingSelectionChange(true)}
-                  className="h-11 px-2 text-blue-600 disabled:opacity-40"
-                >
-                  선수 바꾸기
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={pickedCount === 0 || isSubmitting}
-                onClick={onCancel}
-                className="h-11 px-2 text-gray-600 disabled:opacity-40"
-              >
-                비우기
-              </button>
-            </div>
-          </div>
-          <div className="flex gap-1.5">
-            {[0, 1, 2, 3].map((i) => {
-              const picked = selectedPlayers[i];
-              return picked ? (
-                <span
-                  key={picked.id}
-                  className={`flex h-9 min-w-0 flex-1 items-center justify-center truncate rounded-lg px-1 text-[13px] font-medium ${
-                    picked.gender === 'female' ? 'bg-pink-50 text-pink-700' : 'bg-blue-50 text-blue-700'
-                  }`}
-                >
-                  <span className="truncate">{picked.name}</span>
-                </span>
-              ) : (
-                <span
-                  key={`empty-${i}`}
-                  className="flex h-9 min-w-0 flex-1 items-center justify-center truncate rounded-lg border-[1.5px] border-dashed border-slate-300 px-1 text-[13px] text-gray-500"
-                >
-                  한 명 더
-                </span>
-              );
-            })}
-          </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={onRandomPick}
-              disabled={randomDisabled || isSubmitting}
-              className="h-12 flex-1 rounded-xl border border-gray-300 bg-white text-[15px] font-medium disabled:opacity-40"
-            >
-              {isRandomResult ? '다시 뽑기' : '랜덤으로 채우기'}
-            </button>
-            <button
-              type="button"
-              onClick={onConfirm}
-              disabled={!isComplete || isSubmitting}
-              className="h-12 flex-[1.3] rounded-xl bg-gray-900 text-[15px] font-bold text-white disabled:bg-gray-400"
-            >
-              {isSubmitting ? '대기열에 넣는 중…' : '대기열에 넣기'}
-            </button>
-          </div>
-        </div>
+        <PickSlotBar
+          variant="mobile"
+          selectedPlayers={selectedPlayers}
+          isComplete={isComplete}
+          isEditingSelection={isEditingSelection}
+          isRandomResult={isRandomResult}
+          randomDisabled={randomDisabled}
+          isSubmitting={isSubmitting}
+          onConfirm={onConfirm}
+          onRandomPick={onRandomPick}
+          onEditSelection={() => onEditingSelectionChange(true)}
+          onCancel={onCancel}
+        />
       </div>
     );
   }
 
   return (
     <div className={`flex flex-col gap-3 ${b ? 'md:h-full md:min-h-0' : ''}`}>
+      {/* 데스크톱 슬롯 바는 패널 맨 위에 둔다. 아래에 sticky로 두면 짧은 화면(잠금 해제 레이아웃)에서 스크롤해야 보였다. */}
+      <PickSlotBar
+        variant="desktop"
+        selectedPlayers={selectedPlayers}
+        isComplete={isComplete}
+        isEditingSelection={isEditingSelection}
+        isRandomResult={isRandomResult}
+        randomDisabled={randomDisabled}
+        isSubmitting={isSubmitting}
+        onConfirm={onConfirm}
+        onRandomPick={onRandomPick}
+        onEditSelection={() => onEditingSelectionChange(true)}
+        onCancel={onCancel}
+      />
       {!showList ? (
         /* 4명 선택 완료 — 랜덤 뽑기 결과와 동일하게 탭해서 자리를 바꾸는 UI로 전환 */
         <div className={`flex flex-col items-center gap-2 ${b ? 'md:flex-1 md:min-h-0 md:justify-center' : ''}`}>
@@ -516,21 +485,6 @@ export default function CustomTeamPicker({
           </div>
         </div>
       )}
-
-      {/* Action Buttons (모바일 전용 — PC/태블릿은 카드 헤더에 표시) */}
-      <TeamPickActions
-        size="lg"
-        className="grid grid-cols-2 gap-2 md:hidden"
-        isComplete={isComplete}
-        isEditingSelection={isEditingSelection}
-        isRandomResult={isRandomResult}
-        randomDisabled={randomDisabled}
-        isSubmitting={isSubmitting}
-        onConfirm={onConfirm}
-        onRandomPick={onRandomPick}
-        onEditSelection={() => onEditingSelectionChange(true)}
-        onCancel={onCancel}
-      />
     </div>
   );
 }
