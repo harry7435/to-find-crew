@@ -129,6 +129,10 @@
   move work elsewhere (confirm → queue, assign → court) also switch the mobile tab, alongside the
   arrival highlight — by calling the page's tab setter directly, because `MobileTabBar` scrolls to top
   only on *manual* tab changes and a programmatic switch must not cancel the highlight's scroll.
+- **Separately from that section hiding, `PlayerList`, `CustomTeamPicker`, `GameQueue` and `CourtManager` render a
+  mobile-only tree via `useIsMobile()`.** The SSR snapshot is `false`, so desktop rendering is untouched; never put a
+  hook after `if (isMobile) return …`. Mobile-only changes go in that tree, and PC stays as it is unless the user asks.
+  See the mobile section of `docs/gotchas/game-manager-board-conventions.md` before touching either layer.
 
 - **`/badminton/[id]` boards lock to viewport height only on tall screens (`board-fit` variant in
   `globals.css`: `md` *and* `min-height: 50rem`).** Below that (zoomed-in or short laptop/tablet
@@ -210,7 +214,9 @@
   `enqueueGame`, and the write-failure contract of `useBoardRealtime` (writes return
   `Promise<boolean>`, multi-step writes keep a recoverable order), and the `playing` > `queued` >
   `active` status priority (derived from `board_games` in `buildSnapshot`, not stored status) for
-  queuing a playing player. See
+  queuing a playing player. Also covered there: the mobile undo toast (`bulkUndo.ts` restores a player only while
+  they are still in the just-changed state), the court-delete guard, and `waiting_since` surviving
+  `assignQueueToCourt` (the snapshot hides it while playing, for 대기열로 되돌리기). See
   `docs/gotchas/game-manager-board-conventions.md` before "simplifying" any of `CustomTeamPicker.tsx`,
   `TeamCourtBox.tsx`, either hook's `enqueueGame()`, or reordering `useBoardRealtime` writes.
 
