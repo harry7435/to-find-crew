@@ -103,6 +103,12 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     if (next === 'players') setLeftTab('pool');
     if (next === 'pick') setLeftTab('pick');
   }, []);
+  // 대기 탭에서 빈 코트가 없을 때의 [코트 추가하러 가기]/[코트 탭으로 가기]. 직접 누른 이동이라 맨 위부터 보여준다.
+  const handleGoToCourts = useCallback(({ addCourt }: { addCourt: boolean }) => {
+    setMobileTab('courts');
+    if (addCourt) setIsAddingCourt(true);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
   // 인원 탭 하단 "다음: 팀 뽑기" 바. 사용자가 직접 누른 이동이라 새 탭을 맨 위부터 보여준다.
   const goToPickTab = useCallback(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -848,6 +854,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 moving={moving}
                 assigning={assigning}
                 highlight={queueArrival.arrival}
+                onGoToCourts={handleGoToCourts}
               />
             </CardContent>
           </Card>

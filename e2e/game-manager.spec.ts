@@ -1161,6 +1161,43 @@ test.describe('모바일 운영 흐름', () => {
     await expect(page.getByRole('heading', { name: '코트 2개 · 게임중 1' })).toBeVisible();
   });
 
+  test('대기 탭: 빈 코트가 없으면 코트 탭으로 보내는 버튼이 있고, 코트가 없으면 추가 입력까지 열린다', async ({
+    page,
+  }) => {
+    await registerPlayers(page, ['가', '나', '다', '라', '마', '바', '사', '아']);
+    await tabOf(page, '팀뽑기').click();
+    await page.getByRole('button', { name: '랜덤으로 채우기' }).click();
+    await page.getByRole('button', { name: '대기열에 넣기' }).click();
+    await expect(page.getByRole('heading', { name: '대기열 1게임' })).toBeVisible();
+
+    // 코트가 하나도 없을 때: 버튼 한 번으로 코트 탭 + 코트 이름 입력
+    const addInput = page.getByPlaceholder('코트 이름 입력');
+    await expect(addInput).toHaveCount(0);
+    await expect(page.getByText('코트가 아직 없어요. 코트를 추가해야 게임을 시작할 수 있어요')).toBeVisible();
+    await page.getByRole('button', { name: '코트 추가하러 가기' }).click();
+    await expect(tabOf(page, '코트')).toHaveAttribute('aria-selected', 'true');
+    await expect(addInput).toBeVisible();
+    await addInput.fill('코트 1');
+    await page.getByRole('button', { name: '추가', exact: true }).click();
+
+    // 빈 코트가 생기면 버튼은 사라지고 코트 버튼으로 바로 시작한다
+    await tabOf(page, '대기').click();
+    await expect(page.getByRole('button', { name: /코트 추가하러 가기|코트 탭으로 가기/ })).toHaveCount(0);
+    await page.getByRole('button', { name: '코트 1', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '코트 1개 · 게임중 1' })).toBeVisible();
+
+    // 코트가 모두 게임중일 때: 코트 탭으로만 보낸다(추가 입력은 열지 않는다)
+    await tabOf(page, '팀뽑기').click();
+    await page.getByRole('button', { name: '랜덤으로 채우기' }).click();
+    await page.getByRole('button', { name: '대기열에 넣기' }).click();
+    await expect(page.getByRole('heading', { name: '대기열 1게임' })).toBeVisible();
+    await expect(page.getByText('빈 코트가 없어요. 코트 탭에서 끝난 게임을 종료하면 시작할 수 있어요')).toBeVisible();
+    await page.getByRole('button', { name: '코트 탭으로 가기' }).click();
+    await expect(tabOf(page, '코트')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('heading', { name: '코트 1개 · 게임중 1' })).toBeVisible();
+    await expect(addInput).toHaveCount(0);
+  });
+
   test('되돌리기: 그사이 대기열에 들어간 선수는 덮어쓰지 않고 건너뛴다', async ({ page }) => {
     await registerPlayers(page, ['가', '나', '다', '라']);
     await page.getByRole('button', { name: '선택', exact: true }).click();

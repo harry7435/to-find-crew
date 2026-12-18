@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { QueueItem, Court, Player } from '@/hooks/useGameManager';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Clock, X, ChevronUp, ChevronDown, MoreHorizontal } from 'lucide-react';
+import { Clock, X, ChevronUp, ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -33,6 +33,11 @@ interface GameQueueProps {
   assigning?: { queueItemId: string; courtId: string } | null;
   /** 방금 내 확정으로 들어온 항목. 해당 항목을 강조하고 화면에 보이게 스크롤한다. */
   highlight?: Arrival | null;
+  /**
+   * 모바일 전용. 빈 코트가 없을 때 코트 탭으로 보내는 버튼을 단다.
+   * 코트가 하나도 없으면 addCourt=true로 불러, 부모가 코트 추가 입력까지 열어 준다.
+   */
+  onGoToCourts?: (opts: { addCourt: boolean }) => void;
 }
 
 const UNKNOWN_PLAYER: Player = { id: 'unknown', name: '알 수 없음', status: 'active' };
@@ -47,6 +52,7 @@ export default function GameQueue({
   moving = null,
   assigning = null,
   highlight = null,
+  onGoToCourts,
 }: GameQueueProps) {
   const now = useTicker();
   const isMobile = useIsMobile();
@@ -68,8 +74,20 @@ export default function GameQueue({
             <p className="text-[13px] text-gray-600">
               {freeCourts.length > 0
                 ? `빈 코트 ${freeCourts.length}개. 맨 앞 게임부터`
-                : '빈 코트가 없어요. 게임이 끝나면 넣을 수 있어요'}
+                : courts.length === 0
+                  ? '코트가 아직 없어요. 코트를 추가해야 게임을 시작할 수 있어요'
+                  : '빈 코트가 없어요. 코트 탭에서 끝난 게임을 종료하면 시작할 수 있어요'}
             </p>
+          )}
+          {queue.length > 0 && freeCourts.length === 0 && onGoToCourts && (
+            <button
+              type="button"
+              onClick={() => onGoToCourts({ addCourt: courts.length === 0 })}
+              className="mt-2 flex min-h-12 items-center justify-center gap-1 rounded-xl bg-blue-600 px-4 text-[15px] font-semibold text-white active:bg-blue-700"
+            >
+              {courts.length === 0 ? '코트 추가하러 가기' : '코트 탭으로 가기'}
+              <ChevronRight className="h-4 w-4" aria-hidden />
+            </button>
           )}
         </div>
         {queue.length === 0 && (
@@ -178,7 +196,9 @@ export default function GameQueue({
                   />
                   {freeCourts.length === 0 ? (
                     <p className="py-1 text-center text-[13px] text-gray-500">
-                      빈 코트가 없습니다. 게임 종료 또는 코트 추가 필요
+                      {courts.length === 0
+                        ? '코트를 추가하면 여기서 시작할 수 있어요'
+                        : '코트가 비면 여기서 시작할 수 있어요'}
                     </p>
                   ) : busyNames.length > 0 ? (
                     <button
