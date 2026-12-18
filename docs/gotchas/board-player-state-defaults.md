@@ -35,6 +35,10 @@ purpose.
   attending ids when it opens, and on confirm sends *the live attending set plus the user's own adds,
   minus the user's own removes*. Sending the selection as-is silently undoes whatever another
   organizer attended, un-attended or registered while the modal was open.
+- Which players count as `playing`/`queued` there is read from `board_games` in the DB right before
+  the writes (`fetchBusyPlayers`), not from the snapshot status. "모임 마무리" cancels court games and
+  removes queued games and then calls `setAttendingBulk([])` in the same tick, before React re-renders
+  the new snapshot; with the snapshot check, the last game's four players stayed attending.
 - The modal also initializes its selection only on open (not on every `players` change), or realtime
   updates would reset what the user is picking. Keep both halves together.
 

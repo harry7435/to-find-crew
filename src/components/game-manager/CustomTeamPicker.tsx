@@ -274,7 +274,7 @@ export default function CustomTeamPicker({
                   </p>
                 )}
                 {queuedPlayerIds.size > 0 && <p className="text-xs text-gray-400">대기열에 있는 선수는 제외돼요</p>}
-                {!(!includePlaying && canReachWithPlaying) && onOpenAttendancePicker && absentCount > 0 && (
+                {onOpenAttendancePicker && absentCount > 0 && (
                   <Button variant="secondary" size="sm" onClick={onOpenAttendancePicker}>
                     미참석 {absentCount}명 중 참석자 선택
                   </Button>

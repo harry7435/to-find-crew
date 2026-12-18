@@ -54,8 +54,8 @@ export default function GameHistory({ games, players, onRemoveGame }: GameHistor
   if (games.length === 0) {
     return (
       <div className="text-center py-8 text-gray-500">
-        <p>아직 확정된 게임이 없습니다</p>
-        {onRemoveGame && <p className="text-sm mt-2">팀을 뽑고 확정해주세요</p>}
+        <p>아직 기록된 게임이 없습니다</p>
+        {onRemoveGame && <p className="text-sm mt-2">코트에서 게임을 시작하면 여기에 쌓여요</p>}
       </div>
     );
   }

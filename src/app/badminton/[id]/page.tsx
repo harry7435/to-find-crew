@@ -400,7 +400,7 @@ export default function SessionDetailPage() {
               </>
             )}
             {canLeave && isOrganizer && (
-              <DropdownMenu>
+              <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" size="sm" aria-label="더보기" className="px-2">
                     <MoreHorizontal className="h-4 w-4" />

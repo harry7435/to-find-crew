@@ -1,4 +1,5 @@
 import type { Player } from '@/hooks/useGameManager';
+import { STALE_WAITING_MS } from '@/utils/formatElapsed';
 
 /**
  * 대기열 항목 멤버 중 가장 오래 쉰 사람의 waitingSince(가장 이른 시각)를 돌려준다.
@@ -15,7 +16,8 @@ export function getLongestRestSince(
     const p = getPlayer(id);
     if (p.status === 'playing' || !p.waitingSince) continue;
     const ms = new Date(p.waitingSince).getTime();
-    if (Number.isNaN(ms)) continue;
+    // 지난 모임에서 남은 오래된 값은 후보에서 뺀다 (formatWaiting이 어차피 숨기는 값이라 배지 전체가 사라지는 걸 막는다)
+    if (Number.isNaN(ms) || Date.now() - ms >= STALE_WAITING_MS) continue;
     if (ms < bestMs) {
       bestMs = ms;
       best = p.waitingSince;

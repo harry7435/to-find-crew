@@ -288,7 +288,8 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
             toast.success(`${court.name} 게임이 종료되었습니다. 선수들이 복귀했습니다`);
           }
         } finally {
-          setEndingCourtId(null);
+          // 다른 코트 종료가 그 사이 시작됐으면 그 잠금은 남겨 둔다
+          setEndingCourtId((cur) => (cur === id ? null : cur));
         }
       }
     },
@@ -742,7 +743,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 highlight={courtArrival.arrival}
                 onAssignNext={handleAssignNext}
                 canAssignNext={nextAssignable !== null}
-                assigningNext={assigning !== null}
+                assigningNext={assigning !== null || moving !== null}
                 endingCourtId={endingCourtId}
               />
             </CardContent>
