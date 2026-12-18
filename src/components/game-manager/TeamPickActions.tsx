@@ -35,18 +35,18 @@ export default function TeamPickActions({
   return (
     <div className={className}>
       <Button size={size} onClick={onConfirm} disabled={!isComplete || isSubmitting}>
-        {isSubmitting ? '대기열에 넣는 중…' : '확정'}
+        {isSubmitting ? '대기열에 넣는 중…' : '대기열에 넣기'}
       </Button>
       <Button size={size} variant="outline" onClick={onRandomPick} disabled={randomDisabled || isSubmitting}>
         {isRandomResult ? '다시 뽑기' : '랜덤 뽑기 🎲'}
       </Button>
       {isComplete && !isEditingSelection && (
         <Button size={size} variant="outline" onClick={onEditSelection} disabled={isSubmitting}>
-          다시 선택
+          선수 바꾸기
         </Button>
       )}
       <Button size={size} variant="outline" onClick={onCancel} disabled={isSubmitting}>
-        취소
+        선택 비우기
       </Button>
     </div>
   );

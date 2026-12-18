@@ -20,7 +20,7 @@ import {
   Check,
   Link2,
 } from 'lucide-react';
-import { formatElapsed } from '@/utils/formatElapsed';
+import { formatWaiting } from '@/utils/formatElapsed';
 import { useTicker } from '@/hooks/useTicker';
 
 export type AttendanceFilter = 'all' | 'attending' | 'absent';
@@ -348,7 +348,7 @@ export default function PlayerList({
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
           <span>
-            대기중 <b className="text-blue-600 font-semibold">{waitingCount}명</b>
+            쉬는 중 <b className="text-blue-600 font-semibold">{waitingCount}명</b>
           </span>
           <span>
             게임중 <b className="text-gray-900 font-semibold">{playingCount}명</b>
@@ -395,6 +395,7 @@ export default function PlayerList({
       ) : sortedPlayers.length === 0 && filter === 'attending' && absentCount > 0 ? (
         // 코드로 참가한 사람은 미참석으로 들어오므로, 첫 화면이 "0명"으로 막히지 않게 참석 처리로 바로 안내한다.
         <div className="flex flex-col items-center gap-3 py-10 text-center text-gray-500">
+          <p className="text-sm">오늘 온 사람부터 체크하세요</p>
           <Button size="sm" onClick={onOpenAttendancePicker}>
             <ListChecks className="h-3.5 w-3.5 mr-1" />
             참석자 선택
@@ -419,7 +420,7 @@ export default function PlayerList({
             const isAttending = player.attending === true;
             const isReady = readyIds.has(player.id);
             const waitingLabel =
-              player.status === 'active' || player.status === 'queued' ? formatElapsed(player.waitingSince, now) : null;
+              player.status === 'active' || player.status === 'queued' ? formatWaiting(player.waitingSince, now) : null;
             const isSelected = selectedIds.has(player.id);
             return (
               <div

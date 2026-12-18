@@ -237,7 +237,7 @@ export default function EditSessionPage() {
         {/* 수정 폼 */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-center">🏸 번개 모임 수정</CardTitle>
+            <CardTitle className="text-center">모임 설정</CardTitle>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">

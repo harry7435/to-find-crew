@@ -6,7 +6,7 @@ import { QueueItem, Court, Player } from '@/hooks/useGameManager';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Clock, X, Play, ChevronUp, ChevronDown } from 'lucide-react';
-import { formatElapsed } from '@/utils/formatElapsed';
+import { formatWaiting } from '@/utils/formatElapsed';
 import { getLongestRestSince } from '@/utils/queueWait';
 import { useTicker } from '@/hooks/useTicker';
 import TeamCourtBox from '@/components/game-manager/TeamCourtBox';
@@ -65,7 +65,7 @@ export default function GameQueue({
           {queue.map((item, idx) => {
             // 멤버 중 가장 오래 쉰 사람 기준. 게임중이거나 대기 시작 시각이 없는 멤버는 제외한다.
             const restSince = getLongestRestSince(item.playerIds, getPlayer);
-            const restLabel = restSince ? formatElapsed(restSince, now) : null;
+            const restLabel = restSince ? formatWaiting(restSince, now) : null;
             const waitingLabel = restLabel ? `최장 ${restLabel}` : null;
             const isItemAssigning = assigning?.queueItemId === item.id;
             const moveLocked = moving !== null || isItemAssigning;
@@ -165,29 +165,52 @@ export default function GameQueue({
                     빈 코트가 없습니다. 게임 종료 또는 코트 추가 필요
                   </p>
                 ) : (
-                  <div className="flex flex-wrap gap-1">
-                    {freeCourts.map((court) => {
-                      const isThisButton = isItemAssigning && assigning?.courtId === court.id;
+                  <div className="flex flex-wrap items-center gap-1">
+                    {(() => {
+                      const [firstCourt, ...otherCourts] = freeCourts;
+                      // 이 항목을 옮기는 중에 배정하면 이동 UPDATE가 0행이 되어 엉뚱한 실패 알림이 뜬다
+                      const locked = assigning !== null || moving === item.id;
+                      const isFirstAssigning = isItemAssigning && assigning?.courtId === firstCourt.id;
                       return (
-                        <Button
-                          key={court.id}
-                          size="sm"
-                          onClick={() => onAssignCourt(item.id, court.id)}
-                          className="h-7 text-xs"
-                          // 이 항목을 옮기는 중에 배정하면 이동 UPDATE가 0행이 되어 엉뚱한 실패 알림이 뜬다
-                          disabled={assigning !== null || moving === item.id}
-                        >
-                          {isThisButton ? (
-                            '배정 중…'
-                          ) : (
+                        <>
+                          <Button
+                            size="sm"
+                            onClick={() => onAssignCourt(item.id, firstCourt.id)}
+                            className="h-7 text-xs"
+                            disabled={locked}
+                          >
+                            {isFirstAssigning ? (
+                              '배정 중…'
+                            ) : (
+                              <>
+                                <Play className="h-3 w-3 mr-1 fill-current" />
+                                {firstCourt.name}에서 시작
+                              </>
+                            )}
+                          </Button>
+                          {otherCourts.length > 0 && (
                             <>
-                              <Play className="h-3 w-3 mr-1 fill-current" />
-                              {court.name}
+                              <span className="text-xs text-gray-400 ml-1">다른 코트</span>
+                              {otherCourts.map((court) => {
+                                const isThisButton = isItemAssigning && assigning?.courtId === court.id;
+                                return (
+                                  <Button
+                                    key={court.id}
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => onAssignCourt(item.id, court.id)}
+                                    className="h-6 px-2 text-xs"
+                                    disabled={locked}
+                                  >
+                                    {isThisButton ? '배정 중…' : court.name}
+                                  </Button>
+                                );
+                              })}
                             </>
                           )}
-                        </Button>
+                        </>
                       );
-                    })}
+                    })()}
                   </div>
                 )}
               </motion.div>

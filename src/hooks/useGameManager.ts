@@ -446,6 +446,31 @@ export function useGameManager() {
     [courts, queue],
   );
 
+  // 모임 마무리용 — 진행 중인 모든 코트 게임을 취소하고 대기열을 비운다.
+  // cancelCourtGame/removeFromQueue를 연달아 부르면 각자 stale한 courts/queue 클로저를 봐서
+  // 선수 상태가 어긋나므로(코트+대기 중인 선수가 queued로 남음) 한 번에 함수형 업데이트로 처리한다.
+  const clearCourtsAndQueue = useCallback(() => {
+    const gameIds = new Set(courts.flatMap((c) => (c.gameId ? [c.gameId] : [])));
+    const prevWaiting: Record<string, string | null> = {};
+    courts.forEach((c) => Object.assign(prevWaiting, c.prevWaiting ?? {}));
+    setGames((prev) => prev.filter((g) => !gameIds.has(g.id)));
+    setCourts((prev) =>
+      prev.map((c) => ({ ...c, playerIds: null, gameStartedAt: null, gameId: null, prevWaiting: undefined })),
+    );
+    setQueue([]);
+    setPlayers((prev) =>
+      prev.map((p) =>
+        p.status === 'playing' || p.status === 'queued'
+          ? {
+              ...p,
+              status: 'active' as const,
+              waitingSince: p.status === 'playing' ? (prevWaiting[p.id] ?? null) : p.waitingSince,
+            }
+          : p,
+      ),
+    );
+  }, [courts]);
+
   const resetCourts = useCallback(() => {
     setCourts([]);
   }, []);
@@ -479,6 +504,7 @@ export function useGameManager() {
     endCourtGame,
     cancelCourtGame,
     moveCourtGame,
+    clearCourtsAndQueue,
     resetCourts,
     resetQueue,
     isLoading,

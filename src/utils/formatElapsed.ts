@@ -12,3 +12,12 @@ export function formatElapsed(fromIso: string | null | undefined, nowMs: number 
   if (remainder === 0) return `${hours}시간`;
   return `${hours}시간 ${remainder}분`;
 }
+
+/** 대기 시간 표시용. 전날 등에서 남은 오래된 waiting_since(12시간 이상)는 의미가 없어 숨긴다. 게임 타이머에는 쓰지 않는다. */
+export function formatWaiting(fromIso: string | null | undefined, nowMs: number = Date.now()): string | null {
+  if (!fromIso) return null;
+  const fromMs = new Date(fromIso).getTime();
+  if (Number.isNaN(fromMs)) return null;
+  if (nowMs - fromMs >= 12 * 60 * 60_000) return null;
+  return formatElapsed(fromIso, nowMs);
+}

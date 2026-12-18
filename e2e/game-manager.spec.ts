@@ -73,7 +73,7 @@ test('확정 → 대기열 강조, ▶ 코트 → 코트 강조', async ({ page 
   await addCourt(page);
   await gotoTab(page, testInfo, '팀뽑기');
   await page.getByRole('button', { name: '랜덤 뽑기 🎲' }).click();
-  await page.getByRole('button', { name: '확정' }).click();
+  await page.getByRole('button', { name: '대기열에 넣기' }).click();
   await expect(page.getByText('대기열 1번째로 추가했어요')).toBeVisible();
   await expect(page.getByText('방금 추가 · 1번째')).toBeVisible();
 
@@ -162,7 +162,7 @@ test.describe('모바일 하단 탭', () => {
     await addCourt(page);
     await page.getByRole('tab', { name: /^팀뽑기/ }).click();
     await page.getByRole('button', { name: '랜덤 뽑기 🎲' }).click();
-    await page.getByRole('button', { name: '확정' }).click();
+    await page.getByRole('button', { name: '대기열에 넣기' }).click();
     await expect(page.getByRole('tab', { name: /^대기/ })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByText('방금 추가 · 1번째')).toBeVisible();
     await page.getByRole('button', { name: /코트 1/ }).click();
@@ -174,7 +174,7 @@ test.describe('모바일 하단 탭', () => {
     await registerPlayers(page, ['가', '나', '다', '라']);
     await page.getByRole('tab', { name: /^팀뽑기/ }).click();
     // 선수 카드 버튼 이름에는 성별 아이콘·게임수가 섞여 있어, 보이는 카드(트로피 아이콘 포함)를 순서로 고른다
-    const picker = page.locator('div.rounded-xl.border').filter({ hasText: '활성 선수 선택' });
+    const picker = page.locator('div.rounded-xl.border').filter({ hasText: '선수 4명 고르기' });
     const cards = picker.locator('button:has(svg.lucide-trophy):visible');
     await cards.nth(0).click();
     await cards.nth(1).click();
@@ -231,6 +231,10 @@ test.describe('모바일 하단 탭', () => {
 
 test('기록·초기화 시트가 바 위에 뜨고 버튼을 누를 수 있다', async ({ page }) => {
   await page.getByRole('button', { name: '게임 기록 · 초기화' }).click();
+  // 개별 초기화는 접혀 있고, 모임 마무리만 바로 보인다
+  await expect(page.getByRole('button', { name: '모임 마무리', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '참석 전체 해제' })).toHaveCount(0);
+  await page.getByRole('button', { name: /개별 초기화/ }).click();
   await expect(page.getByRole('button', { name: '참석 전체 해제' })).toBeVisible();
   await page.getByRole('button', { name: '참석 전체 해제' }).click({ trial: true });
 });
@@ -241,7 +245,7 @@ test('[모임 마무리]는 참석 해제와 게임 기록 삭제를 한 번에 
   await addCourt(page);
   await gotoTab(page, testInfo, '팀뽑기');
   await page.getByRole('button', { name: '랜덤 뽑기 🎲' }).click();
-  await page.getByRole('button', { name: '확정' }).filter({ visible: true }).first().click();
+  await page.getByRole('button', { name: '대기열에 넣기' }).filter({ visible: true }).first().click();
   await gotoTab(page, testInfo, '대기');
   await page
     .getByRole('button', { name: /코트 1/ })
@@ -258,7 +262,7 @@ test('[모임 마무리]는 참석 해제와 게임 기록 삭제를 한 번에 
   await page.getByRole('button', { name: '게임 기록 · 초기화' }).click();
   await expect(page.getByText('게임 기록 (1) · 초기화')).toBeVisible();
 
-  await page.getByRole('button', { name: '모임 마무리 (참석 해제 + 기록 초기화)' }).click();
+  await page.getByRole('button', { name: '모임 마무리', exact: true }).click();
   await page.getByRole('button', { name: '마무리', exact: true }).click();
 
   await expect(page.getByText('게임 기록 (0) · 초기화')).toBeVisible();
@@ -300,7 +304,7 @@ test.describe('게임중 선수를 다음 대기열에', () => {
     await addCourt(page);
     await gotoTab(page, testInfo, '팀뽑기');
     await page.getByRole('button', { name: '랜덤 뽑기 🎲' }).click();
-    await page.getByRole('button', { name: '확정' }).filter({ visible: true }).first().click();
+    await page.getByRole('button', { name: '대기열에 넣기' }).filter({ visible: true }).first().click();
     await gotoTab(page, testInfo, '대기');
     await page
       .getByRole('button', { name: /코트 1/ })
@@ -313,7 +317,7 @@ test.describe('게임중 선수를 다음 대기열에', () => {
   // 직접 선택에서 게임중 1명 + 쉬는 3명을 골라 확정한다
   async function enqueueOnePlayingThreeActive(page: Page, testInfo: TestInfo) {
     await gotoTab(page, testInfo, '팀뽑기');
-    const picker = page.locator('div.rounded-xl.border').filter({ hasText: '활성 선수 선택' });
+    const picker = page.locator('div.rounded-xl.border').filter({ hasText: '선수 4명 고르기' });
     const playingGroup = picker.getByRole('group', { name: '게임중 — 끝나면 바로 다음 게임' });
     // 전제: 토글이 꺼져 있으면 게임중 묶음이 없다
     await expect(playingGroup).toHaveCount(0);
@@ -326,7 +330,7 @@ test.describe('게임중 선수를 다음 대기열에', () => {
     await activeCards.nth(1).click();
     await activeCards.nth(2).click();
     // 4명이 차면 목록이 미리보기로 바뀌고 확정이 켜진다
-    const confirm = page.getByRole('button', { name: '확정' }).filter({ visible: true }).last();
+    const confirm = page.getByRole('button', { name: '대기열에 넣기' }).filter({ visible: true }).last();
     await expect(confirm).toBeEnabled();
     await confirm.click();
     // 준비 단계의 같은 문구 토스트가 아직 남아 있을 수 있어 마지막 것을 본다
@@ -385,7 +389,7 @@ test.describe('게임중 선수를 다음 대기열에', () => {
     await setupOneCourtPlaying(page, testInfo);
     await enqueueOnePlayingThreeActive(page, testInfo);
     await gotoTab(page, testInfo, '팀뽑기');
-    const picker = page.locator('div.rounded-xl.border').filter({ hasText: '활성 선수 선택' });
+    const picker = page.locator('div.rounded-xl.border').filter({ hasText: '선수 4명 고르기' });
     await picker.getByRole('checkbox', { name: '게임중인 선수 포함' }).check();
     const playingGroup = picker.getByRole('group', { name: '게임중 — 끝나면 바로 다음 게임' });
     // 게임중 4명 중 1명은 이미 대기열에 있으므로 3명만
@@ -411,7 +415,7 @@ test.describe('팀 뽑기: 선택 목록 + 랜덤 채우기', () => {
     for (const n of names) if ((await resultArea(page).getByText(n, { exact: true }).count()) > 0) found.push(n);
     return found;
   };
-  const pickerCard = (page: Page) => page.locator('div.rounded-xl.border').filter({ hasText: '활성 선수 선택' });
+  const pickerCard = (page: Page) => page.locator('div.rounded-xl.border').filter({ hasText: '선수 4명 고르기' });
   const cardOf = (page: Page, name: string) =>
     pickerCard(page)
       .locator('button:has(svg.lucide-trophy):visible')
@@ -460,7 +464,7 @@ test.describe('팀 뽑기: 선택 목록 + 랜덤 채우기', () => {
     await page.getByRole('button', { name: '랜덤 뽑기 🎲' }).click();
     const playing = await namesIn(page, NAMES);
     expect(playing).toHaveLength(4);
-    await page.getByRole('button', { name: '확정' }).filter({ visible: true }).first().click();
+    await page.getByRole('button', { name: '대기열에 넣기' }).filter({ visible: true }).first().click();
     await gotoTab(page, testInfo, '대기');
     await page
       .getByRole('button', { name: /코트 1/ })
@@ -471,7 +475,7 @@ test.describe('팀 뽑기: 선택 목록 + 랜덤 채우기', () => {
 
     await gotoTab(page, testInfo, '팀뽑기');
     // 전제: 쉬는 선수는 1명뿐이라 그것만으로는 랜덤이 안 된다
-    await expect(page.getByText('(현재: 1명)')).toBeVisible();
+    await expect(page.getByText('쉬는 선수가 1명뿐이에요. 게임중인 선수도 고를 수 있어요')).toBeVisible();
     await page.getByRole('button', { name: '랜덤 뽑기 🎲' }).click();
     await expect(page.getByText('최소 4명의 선수가 필요합니다')).toBeVisible();
     await expect(page.getByText(HINT).filter({ visible: true })).toHaveCount(0);
@@ -655,7 +659,7 @@ test('대기열 항목을 위/아래로 옮기면 순서가 바뀌고, 맨 위·
   for (let i = 0; i < 3; i++) {
     await gotoTab(page, testInfo, '팀뽑기');
     await page.getByRole('button', { name: '랜덤 뽑기 🎲' }).click();
-    await page.getByRole('button', { name: '확정' }).click();
+    await page.getByRole('button', { name: '대기열에 넣기' }).click();
     await expect(page.getByText(`대기열 ${i + 1}번째로 추가했어요`)).toBeVisible();
   }
   await gotoTab(page, testInfo, '대기');
@@ -691,4 +695,99 @@ test('대기열 항목을 위/아래로 옮기면 순서가 바뀌고, 맨 위·
   await expect.poll(orderOf).toEqual([b, c, a]);
   await expect(cards.nth(2).getByRole('button', { name: '아래로 이동' })).toBeDisabled();
   await expect(cards.nth(0).getByRole('button', { name: '위로 이동' })).toBeDisabled();
+});
+
+test.describe('처음 쓰는 운영자를 위한 흐름', () => {
+  const NAMES = ['Ann', 'Bob', 'Cat', 'Dan', 'Eve', 'Fay', 'Gus', 'Han'];
+
+  /** 랜덤 4명을 뽑아 대기열에 넣는다 */
+  async function enqueueRandom(page: Page, testInfo: TestInfo) {
+    await gotoTab(page, testInfo, '팀뽑기');
+    await page.getByRole('button', { name: '랜덤 뽑기 🎲' }).click();
+    await page.getByRole('button', { name: '대기열에 넣기' }).filter({ visible: true }).first().click();
+  }
+
+  test('빈 코트의 [다음 게임 넣기]는 대기열 맨 앞 게임을 그 코트에 넣는다', async ({ page }, testInfo) => {
+    await registerPlayers(page, NAMES.slice(0, 4));
+    await gotoTab(page, testInfo, '코트');
+    await addCourt(page);
+
+    // 전제: 대기열이 비어 있으면 버튼 대신 안내만 있다
+    const nextButton = page.getByRole('button', { name: '다음 게임 넣기' }).filter({ visible: true });
+    await expect(page.getByText('대기열에 게임이 없어요').filter({ visible: true })).toBeVisible();
+    await expect(nextButton).toHaveCount(0);
+
+    await enqueueRandom(page, testInfo);
+    await gotoTab(page, testInfo, '코트');
+    await expect(nextButton).toBeVisible();
+    await expect(page.getByText('대기열에 게임이 없어요').filter({ visible: true })).toHaveCount(0);
+    await nextButton.click();
+
+    await expect(page.getByText('코트 1에서 게임을 시작했어요')).toBeVisible();
+    await expect(page.getByRole('button', { name: '게임 종료' }).filter({ visible: true })).toBeVisible();
+    await expect(nextButton).toHaveCount(0);
+  });
+
+  test('쉬는 선수가 부족하면 [게임중인 선수 포함] 안내 버튼이 토글을 켠다', async ({ page }, testInfo) => {
+    await registerPlayers(page, NAMES.slice(0, 5));
+    await gotoTab(page, testInfo, '코트');
+    await addCourt(page);
+    await enqueueRandom(page, testInfo);
+    await gotoTab(page, testInfo, '대기');
+    await page
+      .getByRole('button', { name: /코트 1/ })
+      .filter({ visible: true })
+      .first()
+      .click();
+    await expect(page.getByText('코트 1에서 게임을 시작했어요')).toBeVisible();
+
+    await gotoTab(page, testInfo, '팀뽑기');
+    const picker = page.locator('div.rounded-xl.border').filter({ hasText: '선수 4명 고르기' });
+    const checkbox = picker.getByRole('checkbox', { name: '게임중인 선수 포함' });
+    const hintButton = picker.getByRole('button', { name: '게임중인 선수 포함' });
+    // 전제: 토글은 꺼져 있고, 쉬는 선수 1명뿐이라는 안내와 버튼이 보인다
+    await expect(checkbox).not.toBeChecked();
+    await expect(picker.getByText('쉬는 선수가 1명뿐이에요. 게임중인 선수도 고를 수 있어요')).toBeVisible();
+    await hintButton.click();
+    await expect(checkbox).toBeChecked();
+    await expect(hintButton).toHaveCount(0);
+  });
+
+  test('[모임 마무리]는 진행 중인 게임과 대기열도 정리한다', async ({ page }, testInfo) => {
+    await registerPlayers(page, NAMES);
+    await gotoTab(page, testInfo, '코트');
+    await addCourt(page);
+    // 게임 1: 코트에 배정, 게임 2: 대기열에 남김
+    await enqueueRandom(page, testInfo);
+    await gotoTab(page, testInfo, '대기');
+    await page
+      .getByRole('button', { name: /코트 1/ })
+      .filter({ visible: true })
+      .first()
+      .click();
+    await expect(page.getByText('코트 1에서 게임을 시작했어요')).toBeVisible();
+    await enqueueRandom(page, testInfo);
+
+    // 전제: 코트에 진행 중인 게임, 대기열에 1게임
+    await gotoTab(page, testInfo, '코트');
+    await expect(page.getByRole('button', { name: '게임 종료' }).filter({ visible: true })).toHaveCount(1);
+    await gotoTab(page, testInfo, '대기');
+    await expect(page.getByTitle('대기 취소').filter({ visible: true })).toHaveCount(1);
+
+    await page.getByRole('button', { name: '게임 기록 · 초기화' }).click();
+    await page.getByRole('button', { name: '모임 마무리', exact: true }).click();
+    await expect(
+      page.getByRole('alertdialog').or(page.getByRole('dialog')).getByText('진행 중인 게임과 대기열을 모두 정리하고'),
+    ).toBeVisible();
+    await page.getByRole('button', { name: '마무리', exact: true }).click();
+    await expect(page.getByText('게임 기록 (0) · 초기화')).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
+
+    await expect(page.getByTitle('대기 취소').filter({ visible: true })).toHaveCount(0);
+    await gotoTab(page, testInfo, '코트');
+    await expect(page.getByRole('button', { name: '게임 종료' }).filter({ visible: true })).toHaveCount(0);
+    await expect(page.getByText('대기열에 게임이 없어요').filter({ visible: true })).toBeVisible();
+    await gotoTab(page, testInfo, '인원');
+    await expect(page.getByRole('button', { name: '미참석 8', exact: true })).toBeVisible();
+  });
 });

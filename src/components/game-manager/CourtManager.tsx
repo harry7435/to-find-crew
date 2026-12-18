@@ -26,6 +26,14 @@ interface CourtManagerProps {
   onMoveGame: (fromCourtId: string, toCourtId: string) => void;
   /** 방금 내 배정으로 게임이 올라간 코트. 해당 카드를 강조하고 화면에 보이게 스크롤한다. */
   highlight?: Arrival | null;
+  /** 빈 코트에 대기열 맨 앞 배정 가능한 게임을 넣는다. 주면 빈 코트에 '다음 게임 넣기' 버튼을 보여준다. */
+  onAssignNext?: (courtId: string) => void;
+  /** 지금 바로 배정할 수 있는 대기 게임(4명 모두 게임중이 아님)이 있는지 */
+  canAssignNext?: boolean;
+  /** 배정 요청이 진행 중이면 true — 버튼을 잠근다 */
+  assigningNext?: boolean;
+  /** 종료 요청이 진행 중인 코트 id. 그 코트의 '게임 종료' 버튼을 '종료 중…'으로 잠근다. */
+  endingCourtId?: string | null;
 }
 
 export default function CourtManager({
@@ -40,6 +48,10 @@ export default function CourtManager({
   onCancelGame,
   onMoveGame,
   highlight = null,
+  onAssignNext,
+  canAssignNext = false,
+  assigningNext = false,
+  endingCourtId = null,
 }: CourtManagerProps) {
   const now = useTicker();
   const [addingName, setAddingName] = useState('');
@@ -175,7 +187,7 @@ export default function CourtManager({
                           </Badge>
                         ) : (
                           <Badge variant="outline" className="text-gray-500 text-xs shrink-0">
-                            대기중
+                            비어있음
                           </Badge>
                         )}
                         {highlight?.id === court.id && (
@@ -242,12 +254,12 @@ export default function CourtManager({
                         게임 취소
                       </Button>
                       <Button
-                        variant="destructive"
                         size="sm"
                         onClick={() => onEndGame(court.id)}
+                        disabled={endingCourtId === court.id}
                         className="h-7 text-xs"
                       >
-                        게임 종료
+                        {endingCourtId === court.id ? '종료 중…' : '게임 종료'}
                       </Button>
                     </div>
                     {isMoving && (
@@ -282,7 +294,19 @@ export default function CourtManager({
                     )}
                   </div>
                 ) : (
-                  !isEditing && <p className="text-xs text-gray-400 text-center py-1">비어있음</p>
+                  !isEditing &&
+                  (canAssignNext && onAssignNext ? (
+                    <Button
+                      size="sm"
+                      onClick={() => onAssignNext(court.id)}
+                      disabled={assigningNext}
+                      className="w-full h-9"
+                    >
+                      {assigningNext ? '배정 중…' : '▶ 다음 게임 넣기'}
+                    </Button>
+                  ) : (
+                    <p className="text-xs text-gray-400 text-center py-1">대기열에 게임이 없어요</p>
+                  ))
                 )}
               </div>
             );

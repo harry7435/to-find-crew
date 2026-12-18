@@ -8,7 +8,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sh
 import { Clock, History, X } from 'lucide-react';
 import { useBoardSpectator } from '@/hooks/useBoardSpectator';
 import { useTicker } from '@/hooks/useTicker';
-import { formatElapsed } from '@/utils/formatElapsed';
+import { formatElapsed, formatWaiting } from '@/utils/formatElapsed';
 import { getLongestRestSince } from '@/utils/queueWait';
 import { Player } from '@/hooks/useGameManager';
 import TeamCourtBox from '@/components/game-manager/TeamCourtBox';
@@ -276,14 +276,15 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null, head
                       .filter((p) => p.status === 'playing')
                       .map((p) => p.name);
                     const restSince = getLongestRestSince(item.playerIds, getPlayer);
+                    const restLabel = restSince ? formatWaiting(restSince, now) : null;
                     return (
                       <div key={item.id} className="border border-purple-200 bg-purple-50 rounded-lg p-3">
                         <div className="flex items-center gap-2 mb-2">
                           <Badge className="bg-purple-100 text-purple-800 border-purple-300 text-xs">#{idx + 1}</Badge>
-                          {restSince && (
+                          {restLabel && (
                             <Badge variant="outline" className="bg-white text-purple-700 border-purple-200 text-xs">
                               <Clock className="h-3 w-3 mr-1" />
-                              최장 {formatElapsed(restSince, now) ?? '방금'}
+                              최장 {restLabel}
                             </Badge>
                           )}
                         </div>
@@ -373,7 +374,7 @@ export default function SpectatorBoard({ sessionId, myParticipantId = null, head
                         </Badge>
                       )}
                       <span className="flex min-w-0 overflow-hidden">
-                        {getStatusBadge(player, formatElapsed(player.waitingSince, now))}
+                        {getStatusBadge(player, formatWaiting(player.waitingSince, now))}
                       </span>
                       {player.status === 'playing' && queuedPlayerIds.has(player.id) && (
                         <Badge variant="outline" className="bg-purple-100 text-purple-800 border-purple-300 text-xs">
