@@ -349,11 +349,10 @@ test.describe('게임중 선수를 다음 대기열에', () => {
 
     await gotoTab(page, testInfo, '대기');
     await expect(page.getByText(/^게임중: .+ · 끝나면 배정할 수 있어요$/).filter({ visible: true })).toHaveCount(1);
+    // 멤버가 게임중이면 배정 버튼이 잠겨 있다 (눌러 봐야 거부되므로 처음부터 못 누르게 한다)
     const assignToCourt2 = page.getByRole('button', { name: /코트 2/ }).filter({ visible: true });
-    await assignToCourt2.first().click();
-    await expect(page.getByText(/님이 아직 게임중입니다$/)).toBeVisible();
-    // 배정이 거부됐으므로 대기 항목이 그대로 있다
     await expect(assignToCourt2.first()).toBeVisible();
+    await expect(assignToCourt2.first()).toBeDisabled();
 
     await gotoTab(page, testInfo, '코트');
     await page.getByRole('button', { name: '게임 종료' }).first().click();
@@ -714,13 +713,13 @@ test.describe('처음 쓰는 운영자를 위한 흐름', () => {
 
     // 전제: 대기열이 비어 있으면 버튼 대신 안내만 있다
     const nextButton = page.getByRole('button', { name: '다음 게임 넣기' }).filter({ visible: true });
-    await expect(page.getByText('대기열에 게임이 없어요').filter({ visible: true })).toBeVisible();
+    await expect(page.getByText('넣을 수 있는 대기 게임이 없어요').filter({ visible: true })).toBeVisible();
     await expect(nextButton).toHaveCount(0);
 
     await enqueueRandom(page, testInfo);
     await gotoTab(page, testInfo, '코트');
     await expect(nextButton).toBeVisible();
-    await expect(page.getByText('대기열에 게임이 없어요').filter({ visible: true })).toHaveCount(0);
+    await expect(page.getByText('넣을 수 있는 대기 게임이 없어요').filter({ visible: true })).toHaveCount(0);
     await nextButton.click();
 
     await expect(page.getByText('코트 1에서 게임을 시작했어요')).toBeVisible();
@@ -786,7 +785,7 @@ test.describe('처음 쓰는 운영자를 위한 흐름', () => {
     await expect(page.getByTitle('대기 취소').filter({ visible: true })).toHaveCount(0);
     await gotoTab(page, testInfo, '코트');
     await expect(page.getByRole('button', { name: '게임 종료' }).filter({ visible: true })).toHaveCount(0);
-    await expect(page.getByText('대기열에 게임이 없어요').filter({ visible: true })).toBeVisible();
+    await expect(page.getByText('넣을 수 있는 대기 게임이 없어요').filter({ visible: true })).toBeVisible();
     await gotoTab(page, testInfo, '인원');
     await expect(page.getByRole('button', { name: '미참석 8', exact: true })).toBeVisible();
   });

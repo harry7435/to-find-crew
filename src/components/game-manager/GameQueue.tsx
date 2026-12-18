@@ -57,7 +57,7 @@ export default function GameQueue({
       {queue.length === 0 && (
         <div className="text-center py-6 text-gray-500">
           <p className="text-sm">대기 중인 게임이 없습니다</p>
-          <p className="text-xs mt-1">팀 뽑기에서 4명을 확정하면 여기에 쌓입니다</p>
+          <p className="text-xs mt-1">팀 뽑기에서 4명을 대기열에 넣으면 여기에 쌓입니다</p>
         </div>
       )}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-2">
@@ -168,8 +168,9 @@ export default function GameQueue({
                   <div className="flex flex-wrap items-center gap-1">
                     {(() => {
                       const [firstCourt, ...otherCourts] = freeCourts;
-                      // 이 항목을 옮기는 중에 배정하면 이동 UPDATE가 0행이 되어 엉뚱한 실패 알림이 뜬다
-                      const locked = assigning !== null || moving === item.id;
+                      // 이 항목을 옮기는 중에 배정하면 이동 UPDATE가 0행이 되어 엉뚱한 실패 알림이 뜬다.
+                      // 멤버가 다른 코트에서 게임중이면 배정이 실패하므로 위 안내 문구와 함께 잠가 둔다.
+                      const locked = assigning !== null || moving === item.id || busyNames.length > 0;
                       const isFirstAssigning = isItemAssigning && assigning?.courtId === firstCourt.id;
                       return (
                         <>

@@ -305,7 +305,7 @@ export default function CourtManager({
                       {assigningNext ? '배정 중…' : '▶ 다음 게임 넣기'}
                     </Button>
                   ) : (
-                    <p className="text-xs text-gray-400 text-center py-1">대기열에 게임이 없어요</p>
+                    <p className="text-xs text-gray-400 text-center py-1">넣을 수 있는 대기 게임이 없어요</p>
                   ))
                 )}
               </div>
