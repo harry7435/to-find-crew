@@ -66,6 +66,7 @@ export default function GameManagerPage() {
     assignQueueToCourt,
     endCourtGame,
     cancelCourtGame,
+    returnCourtGameToQueue,
     moveCourtGame,
     clearCourtsAndQueue,
     isLoading,
@@ -310,6 +311,23 @@ export default function GameManagerPage() {
       }
     },
     [courts, cancelCourtGame, confirm],
+  );
+
+  // 잘못 시작한 게임을 확인 없이 대기열로 되돌린다(같은 4명, 대기 시간 유지).
+  const handleReturnToQueue = useCallback(
+    (id: string) => {
+      const court = courts.find((c) => c.id === id);
+      if (!court?.playerIds) return;
+      const result = returnCourtGameToQueue(id);
+      if (!result.ok) {
+        if (result.busyNames.length > 0) {
+          toast.error(`${result.busyNames.join(', ')}님이 이미 다른 대기 게임에 있어 되돌릴 수 없습니다`);
+        }
+        return;
+      }
+      toast.success(`${court.name} 게임을 대기열로 되돌렸습니다`);
+    },
+    [courts, returnCourtGameToQueue],
   );
 
   const handleMoveCourtGame = useCallback(
@@ -823,6 +841,7 @@ export default function GameManagerPage() {
                 onRenameCourt={handleRenameCourt}
                 onEndGame={handleEndCourtGame}
                 onCancelGame={handleCancelCourtGame}
+                onReturnToQueue={handleReturnToQueue}
                 onMoveGame={handleMoveCourtGame}
                 highlight={courtArrival.arrival}
                 onAssignNext={handleAssignNext}

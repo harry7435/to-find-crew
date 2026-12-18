@@ -57,6 +57,21 @@
   write succeeded. If you touch either hook's `enqueueGame`/`removeFromQueue` again, keep this
   invariant in both files — they're an intentionally duplicated pair (see the Spectator Board
   Read-Only Duplication Pattern doc), so a fix in one without the other silently half-fixes the bug.
+- **`waiting_since` is no longer cleared when a game starts (`assignQueueToCourt`), and the snapshot hides it
+  while the player is `playing`.** This is what makes "대기열로 되돌리기" (`returnCourtGameToQueue`, the court
+  ⋯ menu) possible without a schema change: the original wait must survive the assignment so the game can go
+  back to the queue "as if never assigned". `buildSnapshot` (`boardSnapshot.ts`, shared by both hooks and the
+  spectator board) sets `waitingSince: null` for any player whose *derived* status is `playing`, so wait
+  badges, sorting, `getLongestRestSince` and the spectator board behave exactly as when the column was nulled.
+  **Never read the raw `board_player_state.waiting_since` for a playing player in new code** — use the snapshot
+  value. `endCourtGame` still writes `now` (only actually playing starts a new wait) and `cancelCourtGame` is
+  unchanged. The return writes players first (`queued`, `waiting_since` untouched) and the `board_games` row last
+  (`status 'queued'`, `court_id`/`started_at` null, guarded by `.eq('status','playing')`; `queued_at` is kept, so
+  the game returns to its original queue spot). Games that were already playing at deploy time have a null
+  `waiting_since`; on return those players get `now`. A player who is playing *and* in another queued game
+  ("다음 대기") blocks the return (it would put them in two queued games). `useGameManager` restores from
+  `court.prevWaiting` instead and puts the item at the front of the queue (the local queue keeps no original
+  position).
 - **Known divergence, not yet fixed: `cancelCourtGame` in `useBoardRealtime.ts` still resets
   `waiting_since` to `nowIso`**, while `useGameManager.ts`'s equivalent restores `court.prevWaiting`.
   Cancelling a game means the game didn't happen, so by the rule above the server-backed board is

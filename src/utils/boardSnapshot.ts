@@ -125,7 +125,12 @@ export function buildSnapshot({
     if (g.status === 'playing') g.player_ids.forEach((id) => playingIds.add(id));
     else if (g.status === 'queued') g.player_ids.forEach((id) => queuedIds.add(id));
   }
-  const derivedPlayers = players.map((p) => ({ ...p, status: deriveStatus(p, playingIds, queuedIds) }));
+  // 게임중 선수의 waiting_since는 저장돼 있어도 숨긴다. 배정 때 지우지 않고 보존해 두었다가(대기열로 되돌릴 때 이어 쓴다)
+  // 화면에는 예전처럼 "대기 시각 없음"으로 보여, 대기 배지·정렬·최장 대기·관전 보드가 그대로 동작한다.
+  const derivedPlayers = players.map((p) => {
+    const status = deriveStatus(p, playingIds, queuedIds);
+    return { ...p, status, waitingSince: status === 'playing' ? null : p.waitingSince };
+  });
 
   const courts: Court[] = courtRows.map((c) => {
     const activeGame = gameRows.find((g) => g.court_id === c.id && g.status === 'playing');

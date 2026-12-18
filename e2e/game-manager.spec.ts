@@ -1146,3 +1146,77 @@ test.describe('모바일 운영 흐름', () => {
     await expect(page.getByRole('button', { name: '게임 종료' })).toHaveCount(1);
   });
 });
+
+test('게임중 코트의 [대기열로 되돌리기]: 같은 4명이 원래 자리로 돌아오고 대기 시간이 이어진다', async ({
+  page,
+}, testInfo) => {
+  const NAMES = ['Ann', 'Bob', 'Cat', 'Dan', 'Eve', 'Fay', 'Gus', 'Han'];
+  await registerPlayers(page, NAMES);
+  // 대기 시간이 분 단위로 보이도록 모두 8분 전부터 쉰 것으로 바꿔 둔다(방금과 구별되게).
+  await page.evaluate(() => {
+    const key = 'game-manager-players';
+    const eightMin = new Date(Date.now() - 8 * 60_000).toISOString();
+    const list = JSON.parse(localStorage.getItem(key) ?? '[]');
+    localStorage.setItem(key, JSON.stringify(list.map((p: object) => ({ ...p, waitingSince: eightMin }))));
+  });
+  await page.reload();
+  if (isMobile(testInfo)) await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
+
+  await gotoTab(page, testInfo, '코트');
+  await addCourt(page);
+  const namesOf = async (locator: ReturnType<Page['locator']>) => {
+    const text = (await locator.textContent()) ?? '';
+    return NAMES.filter((n) => text.includes(n)).join(',');
+  };
+  const items = queueItems(page, testInfo).filter({ visible: true });
+  for (let i = 0; i < 2; i++) {
+    await gotoTab(page, testInfo, '팀뽑기');
+    await randomButton(page, testInfo).click();
+    await page.getByRole('button', { name: '대기열에 넣기' }).filter({ visible: true }).first().click();
+    await expect(page.getByText(`대기열 ${i + 1}번째로 추가했어요`).last()).toBeVisible();
+  }
+  await gotoTab(page, testInfo, '대기');
+  await expect(items).toHaveCount(2);
+  const gameA = await namesOf(items.nth(0));
+  const gameB = await namesOf(items.nth(1));
+  expect(gameA).not.toBe(gameB);
+  // 전제: 대기열에서는 최장 8분으로 보인다
+  await expect(items.nth(0)).toContainText('최장 8분');
+
+  await page
+    .getByRole('button', { name: /코트 1/ })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await expect(page.getByText('코트 1에서 게임을 시작했어요')).toBeVisible();
+  await gotoTab(page, testInfo, '코트');
+  await expect(page.getByRole('button', { name: '게임 종료' }).filter({ visible: true })).toHaveCount(1);
+  await gotoTab(page, testInfo, '대기');
+  await expect(items).toHaveCount(1);
+  await gotoTab(page, testInfo, '코트');
+
+  // 되돌리기: 확인 창 없이 바로 된다
+  await page
+    .getByRole('button', { name: isMobile(testInfo) ? '코트 1 메뉴' : '더보기' })
+    .filter({ visible: true })
+    .click();
+  await page.getByRole('menuitem', { name: '대기열로 되돌리기' }).click();
+  await expect(page.getByText('코트 1 게임을 대기열로 되돌렸습니다')).toBeVisible();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+
+  // 코트는 비었다
+  await expect(page.getByRole('button', { name: '게임 종료' }).filter({ visible: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '다음 게임 넣기' }).filter({ visible: true })).toBeVisible();
+  // 대기열: 같은 4명이 원래 자리(맨 앞)로, 그 뒤에 B
+  await gotoTab(page, testInfo, '대기');
+  await expect(items).toHaveCount(2);
+  expect(await namesOf(items.nth(0))).toBe(gameA);
+  expect(await namesOf(items.nth(1))).toBe(gameB);
+  // 대기 시간이 이어진다(방금으로 리셋되지 않는다)
+  await expect(items.nth(0)).toContainText('최장 8분');
+  await expect(items.nth(0)).not.toContainText('최장 방금');
+  // 선수들은 게임중이 아니다
+  await gotoTab(page, testInfo, '인원');
+  await expect(page.getByText(/^게임중\s*0명?$/)).toBeVisible();
+  await expect(page.getByText(/^대기열\s*8명?$/)).toBeVisible();
+});

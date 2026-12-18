@@ -734,7 +734,8 @@ export function useBoardRealtime(sessionId: string) {
       }
       // 여기서 실패하면 게임은 코트에 올라갔는데 선수는 queued로 남는다. 그 코트의 게임을
       // 종료/취소하면 선수 상태가 다시 맞춰지므로 복구할 수 있다.
-      if (!(await updatePlayerStates(ids, { player_status: 'playing', waiting_since: null }))) {
+      // waiting_since는 건드리지 않는다. 스냅샷이 게임중 선수의 값을 숨기고(boardSnapshot), 대기열로 되돌릴 때 이어 쓴다.
+      if (!(await updatePlayerStates(ids, { player_status: 'playing' }))) {
         return fail('코트에는 배정됐지만 선수 상태 반영에 실패했습니다. 화면을 확인해주세요');
       }
       await loadSnapshot();
@@ -816,6 +817,73 @@ export function useBoardRealtime(sessionId: string) {
       const { error } = await supabase.from('board_games').delete().eq('id', game.id);
       if (error) {
         return fail('게임 취소에 실패했습니다. 다시 시도해주세요', error);
+      }
+      await loadSnapshot();
+      return true;
+    },
+    [sessionId, loadSnapshot, fail],
+  );
+
+  /**
+   * 게임중인 코트의 게임을 원래 대기 순서 그대로 대기열로 되돌린다(잘못 시작한 경우).
+   * 선수 waiting_since는 건드리지 않아 대기 시간이 이어지고(배정 때도 지우지 않는다), queued_at도 그대로라 원래 자리로 돌아간다.
+   * 순서: 선수 상태를 먼저 queued로 → 게임 행을 queued로. 중간에 끊겨도 게임이 여전히 playing이라
+   * (표시 상태는 board_games에서 계산한다) 같은 버튼을 다시 누르면 복구된다.
+   */
+  const returnCourtGameToQueue = useCallback(
+    async (courtId: string): Promise<boolean> => {
+      const { data: game, error: findError } = await supabase
+        .from('board_games')
+        .select('*')
+        .eq('court_id', courtId)
+        .eq('status', 'playing')
+        .maybeSingle();
+      if (findError) {
+        return fail('대기열로 되돌리지 못했습니다', findError);
+      }
+      if (!game) {
+        return fail('이미 종료된 게임입니다');
+      }
+      const ids = game.player_ids as string[];
+      // 다른 대기 게임에 이미 들어 있는 선수(게임중 + 다음 대기)가 있으면 한 사람이 대기 두 곳에 서게 된다.
+      const { busy, error: busyError } = await fetchBusyPlayers(sessionId, ids, game.id);
+      if (busyError || !busy) return fail('대기열로 되돌리지 못했습니다', busyError);
+      const doubleQueued = ids.filter((id) => busy.queued.has(id));
+      if (doubleQueued.length > 0) {
+        return fail(`${namesOf(doubleQueued).join(', ')}님이 이미 다른 대기 게임에 있어 되돌릴 수 없습니다`);
+      }
+      // 배포 전에 시작한 게임은 waiting_since가 비어 있다. 그 선수만 지금부터 센다.
+      const { data: states, error: stateError } = await supabase
+        .from('board_player_state')
+        .select('session_participant_id, guest_participant_id, waiting_since')
+        .eq('session_id', sessionId);
+      if (stateError) return fail('대기열로 되돌리지 못했습니다', stateError);
+      const withoutWait = new Set(
+        (states ?? [])
+          .filter((r) => !r.waiting_since)
+          .map((r) => (r.session_participant_id ?? r.guest_participant_id) as string),
+      );
+      const nowIso = new Date().toISOString();
+      const needsNow = ids.filter((id) => withoutWait.has(id));
+      const keepWait = ids.filter((id) => !withoutWait.has(id));
+      if (
+        !(await updatePlayerStates(needsNow, { player_status: 'queued', waiting_since: nowIso })) ||
+        !(await updatePlayerStates(keepWait, { player_status: 'queued' }))
+      ) {
+        return fail('대기열로 되돌리지 못했습니다. 다시 시도해주세요');
+      }
+      const { data, error } = await supabase
+        .from('board_games')
+        .update({ status: 'queued', court_id: null, started_at: null })
+        .eq('id', game.id)
+        .eq('status', 'playing')
+        .select('id');
+      if (error) {
+        return fail('대기열로 되돌리지 못했습니다. 다시 시도해주세요', error);
+      }
+      // 0행: 그 사이 다른 운영자가 종료·취소·이동했다(정상 동시성 충돌이라 cause 없음)
+      if (!data || data.length === 0) {
+        return fail('이미 처리된 게임입니다');
       }
       await loadSnapshot();
       return true;
@@ -908,6 +976,7 @@ export function useBoardRealtime(sessionId: string) {
     assignQueueToCourt,
     endCourtGame,
     cancelCourtGame,
+    returnCourtGameToQueue,
     moveCourtGame,
   };
 }

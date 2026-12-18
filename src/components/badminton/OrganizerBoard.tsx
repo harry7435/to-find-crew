@@ -72,6 +72,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     assignQueueToCourt,
     endCourtGame,
     cancelCourtGame,
+    returnCourtGameToQueue,
     moveCourtGame,
     isLoading,
   } = useBoardRealtime(sessionId);
@@ -120,6 +121,8 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
   /** 게임 종료 요청이 진행 중인 코트. endCourtGame은 실시간 스냅샷이 갱신되기까지 2~3초 걸려 별도 피드백이 필요하다. */
   const [endingCourtId, setEndingCourtId] = useState<string | null>(null);
   const [assigning, setAssigning] = useState<{ queueItemId: string; courtId: string } | null>(null);
+  /** 대기열로 되돌리는 요청이 진행 중인 코트. 종료·배정·이동과 겹치지 않게 잠근다. */
+  const [returningCourtId, setReturningCourtId] = useState<string | null>(null);
   const assigningRef = useRef(assigning);
   assigningRef.current = assigning;
   const queueArrival = useArrivalHighlight();
@@ -216,7 +219,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
 
   const handleAssignQueueToCourt = useCallback(
     async (queueItemId: string, courtId: string) => {
-      if (assigning) return;
+      if (assigning || returningCourtId) return;
       const court = courts.find((c) => c.id === courtId);
       const prevTab = mobileTab;
       setAssigning({ queueItemId, courtId });
@@ -238,7 +241,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
         setAssigning(null);
       }
     },
-    [assigning, assignQueueToCourt, courts, flashCourt, mobileTab, isMobile],
+    [assigning, returningCourtId, assignQueueToCourt, courts, flashCourt, mobileTab, isMobile],
   );
 
   // 빈 코트에 바로 넣을 수 있는 첫 대기 게임 — 4명 모두 다른 코트에서 게임중이 아니어야 한다
@@ -255,7 +258,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
 
   const handleMoveQueueItem = useCallback(
     async (queueItemId: string, direction: 'up' | 'down') => {
-      if (moving) return;
+      if (moving || returningCourtId) return;
       setMoving(queueItemId);
       try {
         await moveQueueItem(queueItemId, direction);
@@ -263,7 +266,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
         setMoving(null);
       }
     },
-    [moving, moveQueueItem],
+    [moving, returningCourtId, moveQueueItem],
   );
 
   const handleRemoveFromQueue = useCallback(
@@ -300,7 +303,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
   const handleEndCourtGame = useCallback(
     async (id: string) => {
       const court = courts.find((c) => c.id === id);
-      if (!court?.playerIds) return;
+      if (!court?.playerIds || returningCourtId) return;
       if (
         await confirm({
           title: `${court.name} 게임을 종료하시겠습니까?`,
@@ -318,7 +321,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
         }
       }
     },
-    [courts, endCourtGame, confirm],
+    [courts, endCourtGame, confirm, returningCourtId],
   );
 
   const handleCancelCourtGame = useCallback(
@@ -341,18 +344,36 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     [courts, cancelCourtGame, confirm],
   );
 
+  // 잘못 시작한 게임을 확인 없이 대기열로 되돌린다. 같은 4명이 원래 대기 순서 그대로 돌아오고 코트는 빈다.
+  const handleReturnToQueue = useCallback(
+    async (id: string) => {
+      const court = courts.find((c) => c.id === id);
+      if (!court?.playerIds) return;
+      if (endingCourtId || assigning || moving || returningCourtId) return;
+      setReturningCourtId(id);
+      try {
+        if (await returnCourtGameToQueue(id)) {
+          toast.success(`${court.name} 게임을 대기열로 되돌렸습니다`);
+        }
+      } finally {
+        setReturningCourtId(null);
+      }
+    },
+    [courts, endingCourtId, assigning, moving, returningCourtId, returnCourtGameToQueue],
+  );
+
   const handleMoveCourtGame = useCallback(
     async (fromCourtId: string, toCourtId: string) => {
       const from = courts.find((c) => c.id === fromCourtId);
       const to = courts.find((c) => c.id === toCourtId);
-      if (!from?.playerIds || !to) return;
+      if (!from?.playerIds || !to || returningCourtId) return;
       if (await moveCourtGame(fromCourtId, toCourtId)) {
         toast.success(
           to.playerIds ? `${from.name} ↔ ${to.name} 게임을 맞바꿨습니다` : `${to.name}에 게임을 옮겼습니다`,
         );
       }
     },
-    [courts, moveCourtGame],
+    [courts, moveCourtGame, returningCourtId],
   );
 
   // 직접 고른 4명이든 랜덤으로 채운 4명이든 선택 화면이 이미 코트 박스 미리보기로 보여주므로,
@@ -795,11 +816,12 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 onRenameCourt={renameCourt}
                 onEndGame={handleEndCourtGame}
                 onCancelGame={handleCancelCourtGame}
+                onReturnToQueue={handleReturnToQueue}
                 onMoveGame={handleMoveCourtGame}
                 highlight={courtArrival.arrival}
                 onAssignNext={handleAssignNext}
                 canAssignNext={nextAssignable !== null}
-                assigningNext={assigning !== null || moving !== null}
+                assigningNext={assigning !== null || moving !== null || returningCourtId !== null}
                 endingCourtId={endingCourtId}
                 onRequestAdd={() => setIsAddingCourt(true)}
                 assigningCourtId={assigning?.courtId ?? null}

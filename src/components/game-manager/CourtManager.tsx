@@ -6,7 +6,7 @@ import { Court, Player } from '@/hooks/useGameManager';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { X, Pencil, Check, Clock, ArrowLeftRight, MoreHorizontal } from 'lucide-react';
+import { X, Pencil, Check, Clock, ArrowLeftRight, MoreHorizontal, Undo2 } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,6 +32,8 @@ interface CourtManagerProps {
   onRenameCourt: (id: string, name: string) => void;
   onEndGame: (id: string) => void;
   onCancelGame: (id: string) => void;
+  /** 잘못 시작한 게임을 같은 4명 그대로 대기열로 되돌린다(확인 창 없음). 주면 게임중 코트 메뉴에 항목이 생긴다. */
+  onReturnToQueue?: (id: string) => void;
   onMoveGame: (fromCourtId: string, toCourtId: string) => void;
   /** 방금 내 배정으로 게임이 올라간 코트. 해당 카드를 강조하고 화면에 보이게 스크롤한다. */
   highlight?: Arrival | null;
@@ -60,6 +62,7 @@ export default function CourtManager({
   onRenameCourt,
   onEndGame,
   onCancelGame,
+  onReturnToQueue,
   onMoveGame,
   highlight = null,
   onAssignNext,
@@ -287,6 +290,12 @@ export default function CourtManager({
                           <ArrowLeftRight className="h-4 w-4" />
                           코트 이동
                         </DropdownMenuItem>
+                        {onReturnToQueue && (
+                          <DropdownMenuItem className="h-11" onSelect={() => onReturnToQueue(court.id)}>
+                            <Undo2 className="h-4 w-4" />
+                            대기열로 되돌리기
+                          </DropdownMenuItem>
+                        )}
                         <DropdownMenuItem
                           className="h-11 text-orange-600 focus:text-orange-700"
                           onSelect={() => onCancelGame(court.id)}
@@ -559,14 +568,42 @@ export default function CourtManager({
                       >
                         코트 이동
                       </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => onCancelGame(court.id)}
-                        className="h-7 text-xs border-orange-300 text-orange-600 hover:bg-orange-50 hover:text-orange-700"
-                      >
-                        게임 취소
-                      </Button>
+                      {onReturnToQueue ? (
+                        <DropdownMenu modal={false}>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              aria-label="더보기"
+                              className="h-7 text-xs border-orange-300 text-orange-600 hover:bg-orange-50 hover:text-orange-700"
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem onSelect={() => onReturnToQueue(court.id)}>
+                              <Undo2 className="h-4 w-4" />
+                              대기열로 되돌리기
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              className="text-orange-600 focus:text-orange-700"
+                              onSelect={() => onCancelGame(court.id)}
+                            >
+                              <X className="h-4 w-4" />
+                              게임 취소
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => onCancelGame(court.id)}
+                          className="h-7 text-xs border-orange-300 text-orange-600 hover:bg-orange-50 hover:text-orange-700"
+                        >
+                          게임 취소
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         onClick={() => onEndGame(court.id)}
