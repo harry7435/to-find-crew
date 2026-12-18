@@ -7,6 +7,10 @@ export type MobileTab = { key: string; label: string; badge?: string | number };
 /** 탭 바를 쓰는 가장 바깥 페이지 래퍼에 붙여, 마지막 콘텐츠가 하단 고정 바에 가려지지 않게 한다. 바 높이(4rem)에 더한 1rem은 마지막 카드와 바 사이에 두는 의도적인 여백이다. 데스크톱 패딩은 건드리지 않는다. */
 export const MOBILE_TAB_BAR_PADDING = 'max-md:pb-[calc(5rem+env(safe-area-inset-bottom))]';
 
+/** 모바일에서 섹션 카드의 테두리·그림자·안쪽 여백을 걷어 목록이 화면 가장자리까지 닿게 한다. md 이상은 그대로다. */
+export const MOBILE_FLAT_CARD =
+  'max-md:gap-0 max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:py-0 max-md:shadow-none';
+
 interface MobileTabBarProps {
   tabs: MobileTab[];
   active: string;
@@ -61,10 +65,10 @@ export default function MobileTabBar({ tabs, active, onChange }: MobileTabBarPro
               }}
               onClick={() => select(tab.key)}
               className={`flex flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium transition-colors ${
-                selected ? 'text-blue-600' : 'text-gray-500'
+                selected ? 'font-bold text-blue-600 shadow-[inset_0_3px_0_0_var(--color-blue-600)]' : 'text-gray-500'
               }`}
             >
-              <span className={`text-sm ${selected ? 'font-semibold' : ''}`}>{tab.label}</span>
+              <span className="text-sm">{tab.label}</span>
               <span className={`min-h-4 text-[11px] tabular-nums ${selected ? 'text-blue-600' : 'text-gray-400'}`}>
                 {tab.badge ?? ''}
               </span>

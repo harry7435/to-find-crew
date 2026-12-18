@@ -7,14 +7,14 @@
   the parent, rather than as child-local state. This is a repeated pattern, not a one-off:
   `selectedPlayers`, `isEditingSelection` (named `isEditingCustomPick` in
   `OrganizerBoard.tsx`/`game-manager/page.tsx`), and `includePlaying` all follow it — the state lives in
-  `useTeamPickSelection` (called by the parent) and both button locations render the same
-  `TeamPickActions` group (대기열에 넣기 / 랜덤 뽑기·다시 뽑기 / 선수 바꾸기 / 선택 비우기): the parent's desktop header
-  next to `TabsList`, and `CustomTeamPicker`'s own mobile-only row (the bottom `md:hidden` block).
-  `includePlaying` was lifted because the header's 랜덤 뽑기 needs the same candidate set the list
-  shows (`getPickCandidates`).
+  `useTeamPickSelection` (called by the parent). The action row (슬롯 "선수 1"–"선수 4", 랜덤으로 채우기·다시 뽑기, 대기열에 넣기,
+  선수 바꾸기, 비우기) is one component, `PickSlotBar`, rendered only by `CustomTeamPicker`: `variant="mobile"` is fixed above
+  the tab bar, `variant="desktop"` sits at the top of the picker panel (a `sticky bottom-0` bar at the end was below the fold
+  on short screens, where the board-fit lock is off and the page scrolls). The parents' headers no longer carry pick buttons. `includePlaying` was lifted because
+  the random fill needs the same candidate set the list shows (`getPickCandidates`).
 - **Team pick = one selection, random only fills it.** The 팀 뽑기 tab opens straight on the
   `CustomTeamPicker` list. Checked players (plus eligible pool-`pinned` players) are must-include;
-  랜덤 뽑기 fills the remaining slots via `fillRandomTeam`. A random result is just a full
+  랜덤으로 채우기 fills the remaining slots via `fillRandomTeam`. A random result is just a full
   `selectedPlayers`; `randomFixedIds` remembers who was fixed so 다시 뽑기 rerolls only the other
   slots, and any change to *who* is selected clears it (a TeamCourtBox position swap does not). An
   effect in the hook drops selected players who stop being candidates, so callers only need
@@ -57,6 +57,21 @@
   write succeeded. If you touch either hook's `enqueueGame`/`removeFromQueue` again, keep this
   invariant in both files — they're an intentionally duplicated pair (see the Spectator Board
   Read-Only Duplication Pattern doc), so a fix in one without the other silently half-fixes the bug.
+- **`waiting_since` is no longer cleared when a game starts (`assignQueueToCourt`), and the snapshot hides it
+  while the player is `playing`.** This is what makes "대기열로 되돌리기" (`returnCourtGameToQueue`, the court
+  ⋯ menu) possible without a schema change: the original wait must survive the assignment so the game can go
+  back to the queue "as if never assigned". `buildSnapshot` (`boardSnapshot.ts`, shared by both hooks and the
+  spectator board) sets `waitingSince: null` for any player whose *derived* status is `playing`, so wait
+  badges, sorting, `getLongestRestSince` and the spectator board behave exactly as when the column was nulled.
+  **Never read the raw `board_player_state.waiting_since` for a playing player in new code** — use the snapshot
+  value. `endCourtGame` still writes `now` (only actually playing starts a new wait) and `cancelCourtGame` is
+  unchanged. The return writes players first (`queued`, `waiting_since` untouched) and the `board_games` row last
+  (`status 'queued'`, `court_id`/`started_at` null, guarded by `.eq('status','playing')`; `queued_at` is kept, so
+  the game returns to its original queue spot). Games that were already playing at deploy time have a null
+  `waiting_since`; on return those players get `now`. A player who is playing *and* in another queued game
+  ("다음 대기") blocks the return (it would put them in two queued games). `useGameManager` restores from
+  `court.prevWaiting` instead and puts the item at the front of the queue (the local queue keeps no original
+  position).
 - **Known divergence, not yet fixed: `cancelCourtGame` in `useBoardRealtime.ts` still resets
   `waiting_since` to `nowIso`**, while `useGameManager.ts`'s equivalent restores `court.prevWaiting`.
   Cancelling a game means the game didn't happen, so by the rule above the server-backed board is
@@ -128,3 +143,10 @@
   queued", the queue card's wait badge doesn't use it: `GameQueue`/`SpectatorBoard` show
   `최장 {elapsed}` from the earliest `waitingSince` among members who aren't `playing`
   (`getLongestRestSince` in `src/utils/queueWait.ts`), hidden when no member qualifies.
+
+## 모바일(<md) 전용 트리와 되돌리기
+
+- `PlayerList`, `CustomTeamPicker`, `GameQueue`, `CourtManager`는 `useIsMobile()`(`(width < 48rem)`, Tailwind `max-md`와 같은 경계)로 모바일 전용 트리를 따로 그린다. 서버 스냅샷은 `false`라 데스크톱 동작은 그대로이고, 모바일에서만 hydration 직후 한 번 바뀐다. 그래서 `if (isMobile) return …` 뒤에 훅을 두면 안 된다.
+- 모바일 인원 행은 탭해도 아무 일 없고(스크롤 중 오탭 방지), 수정은 연필 버튼, 일괄 변경은 `선택` 모드에서만 한다.
+- 휴식·참석 해제는 확인창 대신 실행 후 되돌리기 토스트를 띄운다(`src/utils/bulkUndo.ts`). 되돌릴 값은 쓰기 전에 복사해 두고, 되돌리는 시점에 그 선수가 아직 "방금 바꾼 상태"일 때만 복원한다. `/game-manager`는 status를 직접 저장하므로, 이 검사를 빼면 그사이 대기열에 들어간 선수가 쉬는 중으로 돌아가 두 게임에 들어갈 수 있다.
+- 코트 삭제는 확인창을 기다리는 동안 배정이 끼어들 수 있어서, 확인 뒤 최신 courts(ref)로 다시 보고, 보드에서는 `removeCourt`가 DB의 `playing` 게임까지 확인한다(`board_games.court_id`는 ON DELETE SET NULL이라 지워지면 게임이 코트 없이 남는다).

@@ -385,6 +385,38 @@ export function useGameManager() {
     [courts, queue],
   );
 
+  // 잘못 시작한 게임을 대기열로 되돌린다. 같은 4명·같은 팀 순서로, 직전 대기 시각(prevWaiting)을 되살려 대기가 이어지게 한다.
+  // 로컬 큐는 배열 순서가 곧 순서이고 원래 자리를 기록해 두지 않아서 맨 앞에 넣는다.
+  // 게임중 + 다음 대기 선수가 끼어 있으면(대기 두 곳이 됨) 거부하고 이름을 돌려준다.
+  const returnCourtGameToQueue = useCallback(
+    (courtId: string): AssignResult => {
+      const court = courts.find((c) => c.id === courtId);
+      if (!court?.playerIds || !court.gameId) return { ok: false, busyNames: [] };
+      const playerIds = court.playerIds;
+      const gameId = court.gameId;
+      const prevWaiting = court.prevWaiting ?? {};
+      const queuedIds = new Set(queue.flatMap((q) => q.playerIds));
+      const busyNames = players.filter((p) => playerIds.includes(p.id) && queuedIds.has(p.id)).map((p) => p.name);
+      if (busyNames.length > 0) return { ok: false, busyNames };
+      const nowIso = new Date().toISOString();
+      const item: QueueItem = { id: crypto.randomUUID(), playerIds, queuedAt: nowIso };
+      setGames((prev) => prev.filter((g) => g.id !== gameId));
+      setCourts((prev) =>
+        prev.map((c) =>
+          c.id === courtId ? { ...c, playerIds: null, gameStartedAt: null, gameId: null, prevWaiting: undefined } : c,
+        ),
+      );
+      setQueue((prev) => [item, ...prev]);
+      setPlayers((prev) =>
+        prev.map((p) =>
+          playerIds.includes(p.id) ? { ...p, status: 'queued' as const, waitingSince: prevWaiting[p.id] ?? nowIso } : p,
+        ),
+      );
+      return { ok: true };
+    },
+    [courts, queue, players],
+  );
+
   const moveCourtGame = useCallback((fromCourtId: string, toCourtId: string) => {
     if (fromCourtId === toCourtId) return;
     setCourts((prev) => {
@@ -503,6 +535,7 @@ export function useGameManager() {
     assignQueueToCourt,
     endCourtGame,
     cancelCourtGame,
+    returnCourtGameToQueue,
     moveCourtGame,
     clearCourtsAndQueue,
     resetCourts,

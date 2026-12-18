@@ -7,8 +7,9 @@ import { Badge } from '@/components/ui/badge';
 import { Star, Check, Clock, Trophy } from 'lucide-react';
 import { formatWaiting } from '@/utils/formatElapsed';
 import { useTicker } from '@/hooks/useTicker';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import TeamCourtBox from '@/components/game-manager/TeamCourtBox';
-import TeamPickActions from '@/components/game-manager/TeamPickActions';
+import PickSlotBar from '@/components/game-manager/PickSlotBar';
 
 type SortOption = 'wait' | 'name' | 'game';
 
@@ -19,7 +20,7 @@ interface CustomTeamPickerProps {
   onSelectedPlayersChange: (players: Player[]) => void;
   onConfirm: () => void;
   onCancel: () => void;
-  /** 랜덤 뽑기 — 체크한 선수는 고정하고 남은 자리를 채운다. 버튼은 PC 헤더(부모)와 모바일 하단 둘 다에 있다. */
+  /** 랜덤으로 채우기 — 체크한 선수는 고정하고 남은 자리를 채운다. 버튼은 PC 헤더(부모)와 모바일 하단 둘 다에 있다. */
   onRandomPick: () => void;
   isRandomResult: boolean;
   randomDisabled: boolean;
@@ -97,6 +98,7 @@ export default function CustomTeamPicker({
   queuedPlayerIds,
 }: CustomTeamPickerProps) {
   const now = useTicker();
+  const isMobile = useIsMobile();
   const [sort, setSort] = useState<SortOption>('wait');
 
   const sortPlayers = (list: Player[]) =>
@@ -194,8 +196,186 @@ export default function CustomTeamPicker({
   const showList = !isComplete || isEditingSelection;
   const b = boundedOnDesktop;
 
+  if (isMobile) {
+    const SORTS: SortOption[] = ['wait', 'name', 'game'];
+    const SORT_LABEL: Record<SortOption, string> = { wait: '대기시간순', name: '가나다순', game: '게임수순' };
+    const SORT_HINT: Record<SortOption, string> = {
+      wait: '오래 쉰 선수가 위에 있어요. 탭해서 고르세요',
+      name: '이름 가나다순으로 보여줘요. 탭해서 고르세요',
+      game: '게임을 적게 한 선수가 위에 있어요. 탭해서 고르세요',
+    };
+
+    // 선택해도 행 높이가 변하지 않도록 높이를 고정하고, 선택 표시는 배경과 체크 칸만 바꾼다.
+    const renderMobileRow = (player: Player) => {
+      const isSelected = selectedPlayers.some((p) => p.id === player.id);
+      const canSelect = selectedPlayers.length < 4 || isSelected;
+      const waitingLabel = formatWaiting(player.waitingSince, now);
+      const meta = [player.skillLevel, `${getGameCount(player.id, games)}게임`].filter(Boolean).join(' · ');
+      return (
+        <button
+          key={player.id}
+          type="button"
+          aria-pressed={isSelected}
+          onClick={() => handleTogglePlayer(player)}
+          disabled={!canSelect}
+          className={`flex h-[60px] w-full items-center gap-2 border-b border-gray-100 px-4 text-left ${
+            isSelected ? 'bg-blue-50' : 'bg-white'
+          } ${canSelect ? '' : 'opacity-50'}`}
+        >
+          <span
+            aria-hidden
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded border ${
+              isSelected ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white'
+            }`}
+          >
+            {isSelected && <Check className="h-4 w-4" />}
+          </span>
+          <span className={`min-w-0 truncate text-base font-medium ${getGenderColor(player.gender)}`}>
+            {player.pinned === true && <span aria-label="필수 포함">★ </span>}
+            {player.name}
+          </span>
+          <span className="shrink-0 text-xs text-gray-500">{meta}</span>
+          <span className="flex-1" />
+          {player.status === 'playing' && (
+            <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">게임중</span>
+          )}
+          {waitingLabel && <span className="shrink-0 text-[13px] text-blue-800">{waitingLabel}</span>}
+        </button>
+      );
+    };
+
+    return (
+      <div className="flex flex-col">
+        <div className="flex flex-col gap-0.5 px-4 pb-2.5 pt-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-bold">선수 4명 고르기</h2>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={includePlaying}
+              onClick={() => onIncludePlayingChange(!includePlaying)}
+              className="flex h-11 items-center gap-2 text-[13px] text-gray-700"
+            >
+              게임중 포함
+              <span
+                aria-hidden
+                className={`relative inline-block h-[26px] w-11 rounded-full transition-colors ${
+                  includePlaying ? 'bg-blue-600' : 'bg-gray-300'
+                }`}
+              >
+                <span
+                  className={`absolute top-[3px] h-5 w-5 rounded-full bg-white transition-all ${
+                    includePlaying ? 'left-[21px]' : 'left-[3px]'
+                  }`}
+                />
+              </span>
+            </button>
+          </div>
+          {showList && (
+            <div className="mt-1 flex items-center gap-2">
+              <span className="shrink-0 text-[13px] font-medium text-gray-500">정렬</span>
+              <div role="group" aria-label="정렬" className="grid flex-1 grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1">
+                {SORTS.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={sort === value}
+                    onClick={() => setSort(value)}
+                    className={`h-11 rounded-lg text-sm font-medium ${
+                      sort === value ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600'
+                    }`}
+                  >
+                    {SORT_LABEL[value]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <p className="mt-1 text-[13px] text-gray-600">
+            {showList ? SORT_HINT[sort] : '선수를 탭한 뒤 다른 선수를 탭하면 자리가 바뀝니다'}
+          </p>
+        </div>
+
+        {!showList ? (
+          <div className="px-4">
+            <TeamCourtBox
+              players={selectedPlayers as [Player, Player, Player, Player]}
+              size="hero"
+              interactive
+              onChange={onSelectedPlayersChange}
+              showPartnerCounts
+              games={games}
+            />
+          </div>
+        ) : (
+          <div className="border-t border-gray-100">
+            {eligibleCount < 4 && (
+              <div className="flex flex-col items-center gap-2 px-4 py-4 text-center">
+                <p className="text-sm text-gray-500">
+                  {!includePlaying && canReachWithPlaying
+                    ? `쉬는 선수가 ${eligibleCount}명뿐이에요. 위의 '게임중 포함'을 켜면 게임중인 선수도 고를 수 있어요`
+                    : absentCount > 0
+                      ? `참석한 선수가 부족해요 (고를 수 있는 선수 ${eligibleCount}명)`
+                      : `고를 수 있는 선수가 부족해요 (${eligibleCount}명)`}
+                </p>
+                {queuedPlayerIds.size > 0 && <p className="text-xs text-gray-400">대기열에 있는 선수는 제외돼요</p>}
+                {onOpenAttendancePicker && absentCount > 0 && (
+                  <Button variant="secondary" className="h-11" onClick={onOpenAttendancePicker}>
+                    미참석 {absentCount}명 중 참석자 체크
+                  </Button>
+                )}
+              </div>
+            )}
+            {activePlayers.length > 0 && (
+              <div role="group" aria-label="쉬는 선수">
+                {activePlayers.map(renderMobileRow)}
+              </div>
+            )}
+            {playingPlayers.length > 0 && (
+              <div role="group" aria-label="게임중 — 끝나면 바로 다음 게임">
+                <p className="bg-gray-50 px-4 py-1.5 text-xs font-medium text-gray-500">
+                  게임중 — 끝나면 바로 다음 게임
+                </p>
+                {playingPlayers.map(renderMobileRow)}
+              </div>
+            )}
+          </div>
+        )}
+        <div aria-hidden className="h-52" />
+
+        <PickSlotBar
+          variant="mobile"
+          selectedPlayers={selectedPlayers}
+          isComplete={isComplete}
+          isEditingSelection={isEditingSelection}
+          isRandomResult={isRandomResult}
+          randomDisabled={randomDisabled}
+          isSubmitting={isSubmitting}
+          onConfirm={onConfirm}
+          onRandomPick={onRandomPick}
+          onEditSelection={() => onEditingSelectionChange(true)}
+          onCancel={onCancel}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className={`flex flex-col gap-3 ${b ? 'md:h-full md:min-h-0' : ''}`}>
+      {/* 데스크톱 슬롯 바는 패널 맨 위에 둔다. 아래에 sticky로 두면 짧은 화면(잠금 해제 레이아웃)에서 스크롤해야 보였다. */}
+      <PickSlotBar
+        variant="desktop"
+        selectedPlayers={selectedPlayers}
+        isComplete={isComplete}
+        isEditingSelection={isEditingSelection}
+        isRandomResult={isRandomResult}
+        randomDisabled={randomDisabled}
+        isSubmitting={isSubmitting}
+        onConfirm={onConfirm}
+        onRandomPick={onRandomPick}
+        onEditSelection={() => onEditingSelectionChange(true)}
+        onCancel={onCancel}
+      />
       {!showList ? (
         /* 4명 선택 완료 — 랜덤 뽑기 결과와 동일하게 탭해서 자리를 바꾸는 UI로 전환 */
         <div className={`flex flex-col items-center gap-2 ${b ? 'md:flex-1 md:min-h-0 md:justify-center' : ''}`}>
@@ -305,21 +485,6 @@ export default function CustomTeamPicker({
           </div>
         </div>
       )}
-
-      {/* Action Buttons (모바일 전용 — PC/태블릿은 카드 헤더에 표시) */}
-      <TeamPickActions
-        size="lg"
-        className="grid grid-cols-2 gap-2 md:hidden"
-        isComplete={isComplete}
-        isEditingSelection={isEditingSelection}
-        isRandomResult={isRandomResult}
-        randomDisabled={randomDisabled}
-        isSubmitting={isSubmitting}
-        onConfirm={onConfirm}
-        onRandomPick={onRandomPick}
-        onEditSelection={() => onEditingSelectionChange(true)}
-        onCancel={onCancel}
-      />
     </div>
   );
 }

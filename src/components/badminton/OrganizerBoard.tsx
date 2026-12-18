@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -23,7 +23,6 @@ import RosterManageModal from '@/components/badminton/RosterManageModal';
 import LinkRequestsModal from '@/components/badminton/LinkRequestsModal';
 import { useLinkRequests } from '@/hooks/useLinkRequests';
 import AttendancePickerModal from '@/components/game-manager/AttendancePickerModal';
-import TeamPickActions from '@/components/game-manager/TeamPickActions';
 import CustomTeamPicker from '@/components/game-manager/CustomTeamPicker';
 import GameHistory from '@/components/game-manager/GameHistory';
 import CourtManager from '@/components/game-manager/CourtManager';
@@ -32,7 +31,9 @@ import { useTeamPickSelection } from '@/hooks/useTeamPickSelection';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { notifyGameStarted } from '@/lib/push';
 import { useArrivalHighlight, samePlayerSet } from '@/hooks/useArrivalHighlight';
-import MobileTabBar from '@/components/layout/MobileTabBar';
+import MobileTabBar, { MOBILE_FLAT_CARD } from '@/components/layout/MobileTabBar';
+import { useIsMobile } from '@/hooks/useIsMobile';
+import { captureUndo, restoreUndo, undoMessage } from '@/utils/bulkUndo';
 
 type MobileSection = 'players' | 'pick' | 'queue' | 'courts';
 
@@ -46,6 +47,7 @@ interface OrganizerBoardProps {
 
 export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheetOpenChange }: OrganizerBoardProps) {
   const confirm = useConfirm();
+  const isMobile = useIsMobile();
   const {
     players,
     games,
@@ -69,10 +71,16 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     assignQueueToCourt,
     endCourtGame,
     cancelCourtGame,
+    returnCourtGameToQueue,
     moveCourtGame,
     isLoading,
   } = useBoardRealtime(sessionId);
   const { readyIds, setReadyMany, removeReady, pruneReady } = useReadyFlags(`board-ready-${sessionId}`);
+  // 확인 창·되돌리기처럼 await 뒤에 실행되는 핸들러가 옛 클로저가 아니라 최신 상태를 보게 한다.
+  const playersRef = useRef(players);
+  playersRef.current = players;
+  const courtsRef = useRef(courts);
+  courtsRef.current = courts;
 
   const [editingPlayer, setEditingPlayer] = useState<Player | null>(null);
   const [isAddPlayerModalOpen, setIsAddPlayerModalOpen] = useState(false);
@@ -95,6 +103,12 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     if (next === 'players') setLeftTab('pool');
     if (next === 'pick') setLeftTab('pick');
   }, []);
+  // 인원 탭 하단 "다음: 팀 뽑기" 바. 사용자가 직접 누른 이동이라 새 탭을 맨 위부터 보여준다.
+  const goToPickTab = useCallback(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    setLeftTab('pick');
+    setMobileTab('pick');
+  }, []);
   // 대기열이 접혀 있으면 처음 쓰는 운영자가 "게임이 어디 쌓이는지" 못 찾아서 기본은 펼친다.
   const [isQueueExpanded, setIsQueueExpanded] = useState(true);
   const [attendanceFilter, setAttendanceFilter] = useState<AttendanceFilter>('attending');
@@ -106,6 +120,10 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
   /** 게임 종료 요청이 진행 중인 코트. endCourtGame은 실시간 스냅샷이 갱신되기까지 2~3초 걸려 별도 피드백이 필요하다. */
   const [endingCourtId, setEndingCourtId] = useState<string | null>(null);
   const [assigning, setAssigning] = useState<{ queueItemId: string; courtId: string } | null>(null);
+  /** 대기열로 되돌리는 요청이 진행 중인 코트. 종료·배정·이동과 겹치지 않게 잠근다. */
+  const [returningCourtId, setReturningCourtId] = useState<string | null>(null);
+  const assigningRef = useRef(assigning);
+  assigningRef.current = assigning;
   const queueArrival = useArrivalHighlight();
   const courtArrival = useArrivalHighlight();
   // 방금 내가 확정한 4명. enqueueGame은 성공 시 loadSnapshot까지 끝낸 뒤 true를 돌려주므로,
@@ -200,22 +218,29 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
 
   const handleAssignQueueToCourt = useCallback(
     async (queueItemId: string, courtId: string) => {
-      if (assigning) return;
+      if (assigning || returningCourtId) return;
       const court = courts.find((c) => c.id === courtId);
+      const prevTab = mobileTab;
       setAssigning({ queueItemId, courtId });
+      // 모바일: 쓰기가 끝나길(2~3초) 기다리지 않고 바로 코트 탭으로 간다. 안 그러면 그동안 대기열이 빈 채로 보인다.
+      // 프로그램 전환이라 MobileTabBar의 수동 전환(스크롤 맨 위)을 거치지 않고 setter를 직접 부른다.
+      setMobileTab('courts');
+      if (isMobile && prevTab !== 'courts') window.scrollTo({ top: 0, behavior: 'auto' });
       try {
         if (await assignQueueToCourt(queueItemId, courtId)) {
           flashCourt(courtId, '게임 시작');
-          setMobileTab('courts');
           toast.success(`${court?.name ?? '코트'}에서 게임을 시작했어요`);
           // 대기열 항목 id가 곧 board_games.id 다. 기다리지 않는다 — 알림 실패가 보드 조작을 막으면 안 된다.
           notifyGameStarted(queueItemId);
+        } else {
+          // 실패하면 그 사이 다른 탭으로 가지 않은 경우에만 원래 탭으로 돌려보낸다.
+          setMobileTab((cur) => (cur === 'courts' ? prevTab : cur));
         }
       } finally {
         setAssigning(null);
       }
     },
-    [assigning, assignQueueToCourt, courts, flashCourt],
+    [assigning, returningCourtId, assignQueueToCourt, courts, flashCourt, mobileTab, isMobile],
   );
 
   // 빈 코트에 바로 넣을 수 있는 첫 대기 게임 — 4명 모두 다른 코트에서 게임중이 아니어야 한다
@@ -232,7 +257,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
 
   const handleMoveQueueItem = useCallback(
     async (queueItemId: string, direction: 'up' | 'down') => {
-      if (moving) return;
+      if (moving || returningCourtId) return;
       setMoving(queueItemId);
       try {
         await moveQueueItem(queueItemId, direction);
@@ -240,7 +265,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
         setMoving(null);
       }
     },
-    [moving, moveQueueItem],
+    [moving, returningCourtId, moveQueueItem],
   );
 
   const handleRemoveFromQueue = useCallback(
@@ -262,20 +287,22 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
 
   const handleRemoveCourt = useCallback(
     (id: string) => {
-      const court = courts.find((c) => c.id === id);
-      if (court?.playerIds !== null) {
+      // 모바일은 확인 창을 거쳐 오므로 그 사이 게임이 올라갔을 수 있다. 호출 시점의 최신 코트로 판단한다.
+      const court = courtsRef.current.find((c) => c.id === id);
+      if (!court) return;
+      if (court.playerIds !== null || assigningRef.current?.courtId === id) {
         toast.error('게임중인 코트는 삭제할 수 없습니다');
         return;
       }
       removeCourt(id);
     },
-    [courts, removeCourt],
+    [removeCourt],
   );
 
   const handleEndCourtGame = useCallback(
     async (id: string) => {
       const court = courts.find((c) => c.id === id);
-      if (!court?.playerIds) return;
+      if (!court?.playerIds || returningCourtId) return;
       if (
         await confirm({
           title: `${court.name} 게임을 종료하시겠습니까?`,
@@ -293,7 +320,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
         }
       }
     },
-    [courts, endCourtGame, confirm],
+    [courts, endCourtGame, confirm, returningCourtId],
   );
 
   const handleCancelCourtGame = useCallback(
@@ -316,18 +343,36 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     [courts, cancelCourtGame, confirm],
   );
 
+  // 잘못 시작한 게임을 확인 없이 대기열로 되돌린다. 같은 4명이 원래 대기 순서 그대로 돌아오고 코트는 빈다.
+  const handleReturnToQueue = useCallback(
+    async (id: string) => {
+      const court = courts.find((c) => c.id === id);
+      if (!court?.playerIds) return;
+      if (endingCourtId || assigning || moving || returningCourtId) return;
+      setReturningCourtId(id);
+      try {
+        if (await returnCourtGameToQueue(id)) {
+          toast.success(`${court.name} 게임을 대기열로 되돌렸습니다`);
+        }
+      } finally {
+        setReturningCourtId(null);
+      }
+    },
+    [courts, endingCourtId, assigning, moving, returningCourtId, returnCourtGameToQueue],
+  );
+
   const handleMoveCourtGame = useCallback(
     async (fromCourtId: string, toCourtId: string) => {
       const from = courts.find((c) => c.id === fromCourtId);
       const to = courts.find((c) => c.id === toCourtId);
-      if (!from?.playerIds || !to) return;
+      if (!from?.playerIds || !to || returningCourtId) return;
       if (await moveCourtGame(fromCourtId, toCourtId)) {
         toast.success(
           to.playerIds ? `${from.name} ↔ ${to.name} 게임을 맞바꿨습니다` : `${to.name}에 게임을 옮겼습니다`,
         );
       }
     },
-    [courts, moveCourtGame],
+    [courts, moveCourtGame, returningCourtId],
   );
 
   // 직접 고른 4명이든 랜덤으로 채운 4명이든 선택 화면이 이미 코트 박스 미리보기로 보여주므로,
@@ -363,7 +408,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
   );
 
   const handleBulkAction = useCallback(
-    async (action: BulkAction, ids: string[]) => {
+    async (action: BulkAction, ids: string[], options?: { withUndo?: boolean }) => {
       // 선택 후 상태가 바뀌었을 수 있으니 현재 값으로 다시 거른다
       const targets = players.filter((p) => ids.includes(p.id) && canApplyBulkAction(action, p, readyIds.has(p.id)));
       if (targets.length === 0) {
@@ -372,6 +417,11 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
       }
       const targetIds = targets.map((p) => p.id);
       const nowIso = new Date().toISOString();
+      // 되돌리기용 이전 값은 쓰기 전에 지금 state에서 복사해 둔다. 쓰기 뒤에 ref에서 읽으면 이미 바뀐 값이다.
+      const undoEntries =
+        options?.withUndo && (action === 'rest' || action === 'unattend')
+          ? captureUndo(players, targetIds, readyIds)
+          : null;
       let results: boolean[];
       switch (action) {
         case 'pin':
@@ -401,7 +451,30 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
           break;
       }
       const okCount = results.filter(Boolean).length;
-      if (okCount > 0) toast.success(bulkActionSummary(action, okCount));
+      if (okCount === 0) return;
+      if (undoEntries) {
+        const okIds = new Set(targetIds.filter((_, i) => results[i]));
+        const toRestore = undoEntries.filter((e) => okIds.has(e.id));
+        toast(bulkActionSummary(action, okCount), {
+          duration: 5000,
+          action: {
+            label: '되돌리기',
+            onClick: async () => {
+              const result = await restoreUndo(
+                toRestore,
+                { updatePlayer, setAttending, setReadyMany },
+                action === 'unattend' ? 'unattend' : 'rest',
+                () => playersRef.current,
+              );
+              const message = undoMessage(result);
+              if (message?.ok) toast.success(message.text);
+              else if (message) toast.error(message.text);
+            },
+          },
+        });
+      } else {
+        toast.success(bulkActionSummary(action, okCount));
+      }
     },
     [players, readyIds, updatePlayer, setAttending, setReadyMany, dropPickedPlayers],
   );
@@ -611,17 +684,17 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
   }
 
   return (
-    <div className="flex flex-col gap-3 md:h-full md:overflow-hidden">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:flex-1 md:min-h-0">
+    <div className="flex flex-col gap-3 max-md:gap-0 md:h-full md:overflow-hidden">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-md:gap-0 md:flex-1 md:min-h-0">
         {/* 왼쪽: 인원 풀 / 팀 뽑기 탭 전환 — 활성 탭이 컬럼 전체 높이를 쓰고 그 안에서만 스크롤된다 */}
-        <Card className={`md:min-h-0 ${mobileOnly(['players', 'pick'])}`}>
+        <Card className={`md:min-h-0 ${MOBILE_FLAT_CARD} ${mobileOnly(['players', 'pick'])}`}>
           <Tabs
             value={leftTab}
             onValueChange={(v) => {
               setLeftTab(v as 'pool' | 'pick');
               setMobileTab(v === 'pool' ? 'players' : 'pick');
             }}
-            className="gap-3 md:flex-1 md:min-h-0"
+            className="gap-3 max-md:gap-0 md:flex-1 md:min-h-0"
           >
             <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-6 max-md:hidden">
               <TabsList className="max-md:hidden">
@@ -639,36 +712,18 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                     onOpenLinkRequests={() => setIsLinkRequestsOpen(true)}
                     onAddPlayerClick={() => setIsAddPlayerModalOpen(true)}
                   />
-                ) : (
-                  <TeamPickActions
-                    size="sm"
-                    className="flex items-center gap-2"
-                    isComplete={selectedPlayers.length === 4}
-                    isEditingSelection={isEditingCustomPick}
-                    isRandomResult={isRandomResult}
-                    randomDisabled={randomDisabled}
-                    isSubmitting={isSubmittingGame}
-                    onConfirm={handleConfirmPick}
-                    onRandomPick={handleRandomPick}
-                    onEditSelection={() => setIsEditingCustomPick(true)}
-                    onCancel={resetPick}
-                  />
-                )}
+                ) : null}
               </div>
             </div>
 
-            <TabsContent value="pool" className="flex-none px-6 pb-6 md:flex md:flex-col md:flex-1 md:min-h-0">
-              {/* 액션 줄 (모바일 전용 — PC/태블릿은 카드 헤더에 표시) */}
-              <PlayerPoolActions
-                players={players}
-                filter={attendanceFilter}
-                onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
-                onOpenRosterManage={() => setIsRosterOpen(true)}
-                linkRequestCount={linkRequests.length}
-                onOpenLinkRequests={() => setIsLinkRequestsOpen(true)}
-                onAddPlayerClick={() => setIsAddPlayerModalOpen(true)}
-                className="mb-3 md:hidden"
-              />
+            {/* forceMount: 팀 뽑기 탭에 다녀와도 PlayerList(선택 모드 등 로컬 상태)가 언마운트되지 않게 한다.
+                비활성일 땐 data-state 변형으로 숨긴다(md:flex가 hidden 속성을 덮어쓰기 때문). */}
+            <TabsContent
+              value="pool"
+              forceMount
+              className="flex-none px-6 pb-6 max-md:px-0 max-md:pb-0 md:flex md:flex-col md:flex-1 md:min-h-0 data-[state=inactive]:hidden"
+            >
+              {/* 모바일의 액션 버튼(참석자 체크·선수 등록·인원 관리·연결 요청)은 PlayerList 머리말이 직접 그린다 */}
               <PlayerList
                 players={players}
                 onEditPlayer={handleEditPlayer}
@@ -680,11 +735,18 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 readyIds={readyIds}
                 queuedPlayerIds={queuedPlayerIds}
                 onBulkAction={handleBulkAction}
+                onOpenRosterManage={() => setIsRosterOpen(true)}
+                linkRequestCount={linkRequests.length}
+                onOpenLinkRequests={() => setIsLinkRequestsOpen(true)}
+                onGoToPick={goToPickTab}
                 boundedOnDesktop
               />
             </TabsContent>
 
-            <TabsContent value="pick" className="flex-none px-6 pb-6 md:flex md:flex-col md:flex-1 md:min-h-0">
+            <TabsContent
+              value="pick"
+              className="flex-none px-6 pb-6 max-md:px-0 max-md:pb-0 md:flex md:flex-col md:flex-1 md:min-h-0"
+            >
               <CustomTeamPicker
                 players={players}
                 games={games}
@@ -711,8 +773,8 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
         {/* 오른쪽: 코트 관리 + 대기열 (세로로 쌓임). 대기열이 상대적으로 덜 중요해 기본 접힘 —
             접힌 동안은 코트 관리(flex-1)가 남는 세로 공간을 전부 차지한다 */}
         <div className="flex flex-col gap-3 md:min-h-0 max-md:contents">
-          <Card className={`gap-3 md:flex-1 md:min-h-0 ${mobileOnly(['courts'])}`}>
-            <CardHeader className="shrink-0 pb-3">
+          <Card className={`gap-3 md:flex-1 md:min-h-0 ${MOBILE_FLAT_CARD} ${mobileOnly(['courts'])}`}>
+            <CardHeader className="shrink-0 pb-3 max-md:hidden">
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-base md:text-lg">
                   코트 관리
@@ -728,7 +790,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 </Button>
               </div>
             </CardHeader>
-            <CardContent className="pt-0 md:flex md:flex-col md:flex-1 md:min-h-0">
+            <CardContent className="pt-0 max-md:px-0 md:flex md:flex-col md:flex-1 md:min-h-0">
               <CourtManager
                 courts={courts}
                 players={players}
@@ -739,18 +801,23 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 onRenameCourt={renameCourt}
                 onEndGame={handleEndCourtGame}
                 onCancelGame={handleCancelCourtGame}
+                onReturnToQueue={handleReturnToQueue}
                 onMoveGame={handleMoveCourtGame}
                 highlight={courtArrival.arrival}
                 onAssignNext={handleAssignNext}
                 canAssignNext={nextAssignable !== null}
-                assigningNext={assigning !== null || moving !== null}
+                assigningNext={assigning !== null || moving !== null || returningCourtId !== null}
                 endingCourtId={endingCourtId}
+                onRequestAdd={() => setIsAddingCourt(true)}
+                assigningCourtId={assigning?.courtId ?? null}
               />
             </CardContent>
           </Card>
 
-          <Card className={`gap-3 ${isQueueExpanded ? 'md:flex-1 md:min-h-0' : 'shrink-0'} ${mobileOnly(['queue'])}`}>
-            <CardHeader className="shrink-0 pb-3">
+          <Card
+            className={`gap-3 ${isQueueExpanded ? 'md:flex-1 md:min-h-0' : 'shrink-0'} ${MOBILE_FLAT_CARD} ${mobileOnly(['queue'])}`}
+          >
+            <CardHeader className="shrink-0 pb-3 max-md:hidden">
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-base md:text-lg">
                   대기열
@@ -769,7 +836,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
             </CardHeader>
             {/* 모바일은 탭 자체가 대기열이라 항상 렌더하고, 데스크톱만 접힘 상태에서 숨긴다 */}
             <CardContent
-              className={`pt-0 md:flex-1 md:min-h-0 md:overflow-y-auto scroll-fade ${isQueueExpanded ? '' : 'md:hidden'}`}
+              className={`pt-0 max-md:px-0 md:flex-1 md:min-h-0 md:overflow-y-auto scroll-fade ${isQueueExpanded ? '' : 'md:hidden'}`}
             >
               <GameQueue
                 queue={queue}
@@ -876,12 +943,12 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
 
       <MobileTabBar
         tabs={[
-          { key: 'players', label: '인원', badge: players.filter((p) => p.attending).length },
-          { key: 'pick', label: '팀뽑기' },
-          { key: 'queue', label: '대기', badge: queue.length },
+          { key: 'players', label: '① 인원', badge: players.filter((p) => p.attending).length },
+          { key: 'pick', label: '② 팀 뽑기', badge: selectedPlayers.length > 0 ? `${selectedPlayers.length}/4` : '' },
+          { key: 'queue', label: '③ 대기', badge: `${queue.length}게임` },
           {
             key: 'courts',
-            label: '코트',
+            label: '④ 코트',
             badge: `${courts.filter((c) => c.playerIds !== null).length}/${courts.length}`,
           },
         ]}

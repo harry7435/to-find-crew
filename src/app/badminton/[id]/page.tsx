@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -52,6 +53,8 @@ export default function SessionDetailPage() {
   const [isUpdatingProfile, setIsUpdatingProfile] = useState(false);
   const [showQRCode, setShowQRCode] = useState(false);
   const [isMoreSheetOpen, setIsMoreSheetOpen] = useState(false);
+  // 모바일 전용: 헤더 한 줄의 ⋯ 메뉴 시트
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
   // 운영진이 참가자에게 보이는 현황판을 그대로 확인하는 보기 전용 모드. 새로고침하면 게임 관리로 돌아온다.
   const [isViewOnly, setIsViewOnly] = useState(false);
@@ -358,11 +361,51 @@ export default function SessionDetailPage() {
     <>
       {/* 보드가 렌더될 때만 하단 탭 바 여백을 둔다 (종료된 모임엔 바가 없다). 보드 뒤에 오는 내용까지 가리지 않도록 바깥 래퍼에 둔다. */}
       {/* 높이 고정은 화면이 충분히 높을 때만(board-fit, globals.css). 낮은 화면·확대 시엔 페이지 전체가 스크롤된다. */}
+      {/* 모바일 운영 보드는 목록이 화면 가장자리까지 닿도록 좌우·상하 여백과 간격을 걷는다(md 이상은 그대로). 관전 보드는 건드리지 않는다. */}
       <div
-        className={`flex flex-col gap-3 px-4 sm:px-6 lg:px-8 py-4 board-fit:h-[calc(100vh-4rem)] board-fit:overflow-hidden ${session.status !== 'completed' ? MOBILE_TAB_BAR_PADDING : ''}`}
+        className={`flex flex-col gap-3 px-4 sm:px-6 lg:px-8 py-4 board-fit:h-[calc(100vh-4rem)] board-fit:overflow-hidden ${showOrganizerBoard ? 'max-md:gap-0 max-md:px-0 max-md:py-0' : ''} ${session.status !== 'completed' ? MOBILE_TAB_BAR_PADDING : ''}`}
       >
+        {/* 모바일 헤더: 한 줄(← 모임명 상태 ⋯). 나머지 기능은 ⋯ 시트로 모았다. */}
+        {(isOrganizer || canLeave) && (
+          <div
+            className={`shrink-0 flex h-[52px] items-center gap-2 border-b bg-white pl-2 pr-1 md:hidden ${
+              showOrganizerBoard ? '' : 'rounded-lg border'
+            }`}
+          >
+            {isOrganizer && (
+              <button
+                type="button"
+                aria-label="내 모임으로"
+                onClick={() => router.push('/badminton/my-sessions')}
+                className="flex h-11 w-11 shrink-0 items-center justify-center"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
+            )}
+            <span className={`min-w-0 truncate text-base font-bold text-gray-900 ${isOrganizer ? '' : 'pl-2'}`}>
+              {session.name}
+            </span>
+            <span className="shrink-0">{getStatusBadge(session.status)}</span>
+            <span className="flex-1" />
+            <button
+              type="button"
+              aria-label="모임 메뉴"
+              onClick={() => setIsMenuOpen(true)}
+              className="flex h-11 w-11 shrink-0 items-center justify-center"
+            >
+              <MoreHorizontal className="h-5 w-5" />
+            </button>
+          </div>
+        )}
+        {!isOrganizer && !canLeave && (
+          <div className="shrink-0 flex h-[52px] items-center gap-2 rounded-lg border bg-white px-3 md:hidden">
+            <span className="min-w-0 truncate text-base font-bold text-gray-900">{session.name}</span>
+            <span className="shrink-0">{getStatusBadge(session.status)}</span>
+          </div>
+        )}
+
         {/* 헤더 + 번개 모임 정보 요약 (한 줄로 축소) */}
-        <div className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-white px-3 py-2">
+        <div className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-white px-3 py-2 max-md:hidden">
           {/* 관전자는 보통 링크·QR로 바로 들어와서 돌아갈 곳이 없으니 버튼을 두지 않는다.
               운영진도 브라우저 기록(router.back)은 편집 화면·로그인 등 어디로 갈지 몰라 내 모임으로 고정한다. */}
           {isOrganizer && (
@@ -435,7 +478,7 @@ export default function SessionDetailPage() {
 
         {/* 게임 관리 제목 줄. 현황판은 공간을 아끼려고 제목 · 알림 · 게임 기록을 보드 안 한 줄에 함께 그린다. */}
         {!showSpectatorBoard && (
-          <div className="shrink-0 flex flex-wrap items-center justify-between gap-y-1">
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-y-1 max-md:hidden">
             <h2 className="text-lg font-semibold">{showOrganizerBoard ? '게임 관리' : '실시간 현황판'}</h2>
             {showOrganizerBoard && session.status !== 'completed' && (
               <div className="flex items-center gap-1">
@@ -479,6 +522,99 @@ export default function SessionDetailPage() {
           )}
         </div>
       </div>
+
+      {/* 모바일 ⋯ 메뉴 시트 */}
+      <Sheet open={isMenuOpen} onOpenChange={setIsMenuOpen}>
+        <SheetContent side="bottom" className="gap-1 rounded-t-2xl pb-4 md:hidden">
+          <SheetHeader className="pb-1">
+            <SheetTitle className="text-lg font-bold">{session.name}</SheetTitle>
+            <SheetDescription>{[session.venue_name, sessionDateTime].filter(Boolean).join(' · ')}</SheetDescription>
+          </SheetHeader>
+          <div className="flex flex-col">
+            {isOrganizer && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMenuOpen(false);
+                  setShowQRCode(true);
+                }}
+                className="flex min-h-14 items-center gap-3 px-5 text-left active:bg-gray-100"
+              >
+                <UserPlus className="h-5 w-5 text-gray-600" />
+                <span className="flex flex-col">
+                  <b className="text-[15px] font-semibold">초대·공유</b>
+                  <span className="text-xs text-gray-500">QR · 참가 코드 · 현황판 링크</span>
+                </span>
+              </button>
+            )}
+            {showOrganizerBoard && session.status !== 'completed' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    setIsViewOnly(true);
+                  }}
+                  className="flex min-h-14 items-center gap-3 px-5 text-left active:bg-gray-100"
+                >
+                  <Eye className="h-5 w-5 text-gray-600" />
+                  <span className="flex flex-col">
+                    <b className="text-[15px] font-semibold">현황판 보기</b>
+                    <span className="text-xs text-gray-500">참가자 화면으로 보기</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    setIsMoreSheetOpen(true);
+                  }}
+                  className="flex min-h-14 items-center gap-3 px-5 text-left active:bg-gray-100"
+                >
+                  <History className="h-5 w-5 text-gray-600" />
+                  <span className="flex flex-col">
+                    <b className="text-[15px] font-semibold">게임 기록</b>
+                    <span className="text-xs text-gray-500">기록 · 초기화 · 모임 마무리</span>
+                  </span>
+                </button>
+              </>
+            )}
+            {isOrganizer && (
+              <Link
+                href={`/badminton/edit/${session.id}`}
+                onClick={() => setIsMenuOpen(false)}
+                className="flex min-h-14 items-center gap-3 px-5 text-left active:bg-gray-100"
+              >
+                <Settings className="h-5 w-5 text-gray-600" />
+                <span className="flex flex-col">
+                  <b className="text-[15px] font-semibold">모임 설정</b>
+                  <span className="text-xs text-gray-500">이름 · 장소 · 시간 · 코트 수</span>
+                </span>
+              </Link>
+            )}
+            {canLeave && (
+              <>
+                <div className="mx-5 my-2 h-px bg-gray-100" />
+                <button
+                  type="button"
+                  disabled={isLeaving}
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    void handleLeaveSession();
+                  }}
+                  className="flex min-h-14 items-center gap-3 px-5 text-left text-red-600 active:bg-gray-100 disabled:opacity-50"
+                >
+                  <LogOut className="h-5 w-5" />
+                  <b className="text-[15px] font-semibold">참가 취소</b>
+                </button>
+              </>
+            )}
+            <button type="button" onClick={() => setIsMenuOpen(false)} className="h-[52px] text-[15px] text-gray-600">
+              닫기
+            </button>
+          </div>
+        </SheetContent>
+      </Sheet>
 
       {/* QR 코드 다이얼로그 */}
       <Dialog open={showQRCode} onOpenChange={setShowQRCode}>

@@ -19,9 +19,13 @@ import {
   UserMinus,
   Check,
   Link2,
+  ChevronDown,
+  ArrowRight,
 } from 'lucide-react';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { formatWaiting } from '@/utils/formatElapsed';
 import { useTicker } from '@/hooks/useTicker';
+import { useIsMobile } from '@/hooks/useIsMobile';
 
 export type AttendanceFilter = 'all' | 'attending' | 'absent';
 type SortOption = 'name' | 'wait' | 'game';
@@ -55,13 +59,13 @@ export function canApplyBulkAction(action: BulkAction, player: Player, isReady: 
 export function bulkActionSummary(action: BulkAction, count: number): string {
   const phrase: Record<BulkAction, string> = {
     pin: '필수 포함으로 바꿨습니다',
-    unpin: '필수 포함을 해제했습니다',
+    unpin: '필수 포함에서 뺐습니다',
     rest: '휴식으로 바꿨습니다',
     resume: '게임에 복귀시켰습니다',
     ready: '준비완료로 바꿨습니다',
-    unready: '준비완료를 해제했습니다',
+    unready: '준비완료에서 뺐습니다',
     attend: '참석 처리했습니다',
-    unattend: '참석을 해제했습니다',
+    unattend: '참석 해제했습니다',
   };
   return `${count}명을 ${phrase[action]}`;
 }
@@ -89,8 +93,15 @@ interface PlayerListProps {
   readyIds: Set<string>;
   /** 대기열 게임에 들어 있는 선수 id. 게임중 선수에게 '다음 대기' 배지를 단다. */
   queuedPlayerIds?: Set<string>;
-  /** 선택한 선수 전원에게 같은 상태 변경을 적용한다. 전원이 자격을 갖춘 동작만 버튼으로 나온다. */
-  onBulkAction: (action: BulkAction, ids: string[]) => void | Promise<unknown>;
+  /** 선택한 선수 전원에게 같은 상태 변경을 적용한다. 전원이 자격을 갖춘 동작만 버튼으로 나온다.
+   *  withUndo: 모바일 선택 모드의 휴식·참석 해제. 확인창 없이 바로 적용하고 '되돌리기' 토스트를 띄워 달라는 뜻이다. */
+  onBulkAction: (action: BulkAction, ids: string[], options?: { withUndo?: boolean }) => void | Promise<unknown>;
+  /** 모바일 인원 탭 머리말의 보조 진입점. 없으면(체험판) 인원 관리 버튼·연결 요청 줄을 숨긴다. */
+  onOpenRosterManage?: () => void;
+  linkRequestCount?: number;
+  onOpenLinkRequests?: () => void;
+  /** 모바일 하단 "다음: 팀 뽑기" 바. 탭 전환은 부모가 맡는다. */
+  onGoToPick?: () => void;
   /** 화면 높이에 고정된 보드(OrganizerBoard) 안에 있는지. true면 데스크톱에서 고정이 풀린 낮은 화면일 때
    *  목록이 끝없이 길어지지 않도록 높이를 제한한다. 고정된 상태(board-fit)에선 칸 높이를 그대로 채운다.
    *  CustomTeamPicker의 boundedOnDesktop과 같은 약속이다. */
@@ -197,11 +208,20 @@ export default function PlayerList({
   readyIds,
   queuedPlayerIds,
   onBulkAction,
+  onOpenRosterManage,
+  linkRequestCount = 0,
+  onOpenLinkRequests,
+  onGoToPick,
   boundedOnDesktop = false,
 }: PlayerListProps) {
   const now = useTicker();
+  const isMobile = useIsMobile();
   const [sort, setSort] = useState<SortOption>('name');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // 모바일 전용 UI 상태. 행을 눌러 고르는 건 '선택' 모드에서만 가능하다.
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [viewOpen, setViewOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const attendingCount = players.filter((p) => p.attending).length;
   const absentCount = players.length - attendingCount;
@@ -324,6 +344,372 @@ export default function PlayerList({
         )}
       </div>
     ) : null;
+
+  const exitSelectionMode = () => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+    setMoreOpen(false);
+  };
+
+  const renderMobile = () => {
+    const filterLabel = filter === 'attending' ? '참석자' : filter === 'all' ? '전체' : '미참석';
+    const sortLabel = sort === 'name' ? '가나다순' : sort === 'wait' ? '대기시간순' : '게임수순';
+    const canRest = availableActions.some((a) => a.action === 'rest');
+    const canUnattend = availableActions.some((a) => a.action === 'unattend');
+    const moreActions = availableActions.filter((a) => a.action !== 'rest' && a.action !== 'unattend');
+    const hasPlayers = players.length > 0;
+    const showNextBar = !selectionMode && hasPlayers && (attendingCount === 0 || attendingCount >= 4);
+    const showBottomBar = selectionMode || showNextBar;
+    const selectedIdList = selectedPlayers.map((p) => p.id);
+
+    const statusOf = (player: Player) => {
+      if (player.status === 'playing') {
+        return (
+          <span className="flex items-center gap-1">
+            {queuedPlayerIds?.has(player.id) && (
+              <span className="rounded-full bg-purple-100 px-2 py-0.5 text-xs font-medium text-purple-800">
+                다음 대기
+              </span>
+            )}
+            <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">게임중</span>
+          </span>
+        );
+      }
+      if (player.status === 'queued') {
+        return (
+          <span className="rounded-full bg-purple-100 px-2 py-0.5 text-xs font-medium text-purple-800">대기열</span>
+        );
+      }
+      if (player.attending !== true) return <span className="text-[13px] text-gray-500">미참석</span>;
+      if (player.status === 'resting') return <span className="text-[13px] text-orange-700">휴식중</span>;
+      const label = formatWaiting(player.waitingSince, now);
+      return <span className="text-[13px] text-blue-800">{label ? `쉬는 중 ${label}` : '쉬는 중'}</span>;
+    };
+
+    const rowBody = (player: Player) => {
+      const gameCount = gameCountsMap?.get(player.id) || 0;
+      const dim = player.attending !== true || player.status === 'resting';
+      const meta = [
+        player.skillLevel,
+        player.isOneTime ? '게스트' : null,
+        gameCount > 0 ? `${gameCount}게임` : null,
+        readyIds.has(player.id) && player.attending ? '준비완료' : null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      return (
+        <>
+          <span
+            className={`min-w-0 truncate text-base font-medium ${dim ? 'text-gray-500' : getGenderColor(player.gender)}`}
+          >
+            {player.pinned === true && <span aria-label="필수 포함">★ </span>}
+            {player.name}
+          </span>
+          {meta && <span className="shrink-0 text-xs text-gray-500">{meta}</span>}
+          <span className="flex-1" />
+          {statusOf(player)}
+        </>
+      );
+    };
+
+    return (
+      <div className="flex flex-col">
+        {selectionMode ? (
+          <>
+            <div className="sticky top-16 z-30 flex h-[52px] items-center gap-1 bg-blue-900 pl-4 pr-2 text-white">
+              <span className="font-bold">{selectedCount}명 선택됨</span>
+              <span className="flex-1" />
+              <button
+                type="button"
+                className="h-11 px-3 text-sm"
+                onClick={() => setSelectedIds(new Set(sortedPlayers.map((p) => p.id)))}
+              >
+                전체 선택
+              </button>
+              <button
+                type="button"
+                className="h-11 rounded-[10px] bg-white px-3 text-sm font-bold text-blue-900"
+                onClick={exitSelectionMode}
+              >
+                완료
+              </button>
+            </div>
+            <p className="px-4 py-3 text-[13px] text-gray-600">
+              함께 바꿀 사람을 고르세요. 아래 버튼을 누르기 전엔 아무것도 바뀌지 않아요
+            </p>
+          </>
+        ) : (
+          <div className="flex flex-col gap-2.5 px-4 pb-2 pt-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold">오늘 참석 {attendingCount}명</h2>
+              <div className="flex items-center">
+                {onOpenRosterManage && (
+                  <button
+                    type="button"
+                    className="h-11 px-2 text-sm font-medium text-blue-600"
+                    onClick={onOpenRosterManage}
+                  >
+                    인원 관리
+                  </button>
+                )}
+                {hasPlayers && (
+                  <button
+                    type="button"
+                    className="h-11 px-2 text-sm font-medium text-blue-600"
+                    onClick={() => setSelectionMode(true)}
+                  >
+                    선택
+                  </button>
+                )}
+              </div>
+            </div>
+            {hasPlayers && (
+              <div className="flex gap-1.5">
+                <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-800">
+                  쉬는 중 {waitingCount}
+                </span>
+                <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">
+                  게임중 {playingCount}
+                </span>
+                <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-800">
+                  대기열 {queuedCount}
+                </span>
+              </div>
+            )}
+            {onOpenLinkRequests && linkRequestCount > 0 && (
+              <button
+                type="button"
+                onClick={onOpenLinkRequests}
+                className="flex h-11 items-center justify-center gap-1.5 rounded-[10px] border border-amber-300 bg-amber-50 text-sm font-medium text-amber-900"
+              >
+                <Link2 className="h-4 w-4" />
+                연결 요청 {linkRequestCount}
+              </button>
+            )}
+            {hasPlayers && (
+              <div className="flex gap-2">
+                {attendingCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onOpenAttendancePicker}
+                    className="flex h-11 flex-1 items-center justify-center rounded-[10px] border border-gray-300 bg-white text-sm font-medium"
+                  >
+                    참석자 체크
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onAddPlayerClick}
+                  className="flex h-11 flex-1 items-center justify-center rounded-[10px] border border-gray-300 bg-white text-sm font-medium"
+                >
+                  선수 등록
+                </button>
+              </div>
+            )}
+            {hasPlayers && (
+              <>
+                <button
+                  type="button"
+                  aria-expanded={viewOpen}
+                  onClick={() => setViewOpen((v) => !v)}
+                  className="flex h-11 items-center gap-1 self-start text-[13px] text-gray-600"
+                >
+                  보기: {filterLabel} · {sortLabel}
+                  <ChevronDown className={`h-3.5 w-3.5 transition-transform ${viewOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {viewOpen && (
+                  <div className="flex flex-col gap-2">
+                    <div className="grid grid-cols-3 overflow-hidden rounded-md border border-gray-200 text-sm">
+                      {(['all', 'attending', 'absent'] as const).map((f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          onClick={() => onFilterChange(f)}
+                          className={`h-11 transition-colors ${filter === f ? 'bg-blue-500 text-white' : 'bg-white text-gray-600'}`}
+                        >
+                          {f === 'all'
+                            ? `전체 ${players.length}`
+                            : f === 'attending'
+                              ? `참석 ${attendingCount}`
+                              : `미참석 ${absentCount}`}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-3 overflow-hidden rounded-md border border-gray-200 text-sm">
+                      {(
+                        [
+                          ['name', '가나다순'],
+                          ['wait', '대기시간순'],
+                          ['game', '게임수순'],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => setSort(value)}
+                          className={`h-11 transition-colors ${sort === value ? 'bg-blue-500 text-white' : 'bg-white text-gray-600'}`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {players.length === 0 ? (
+          <div className="flex flex-col items-center gap-3 px-4 py-8 text-center text-gray-500">
+            <p className="text-sm">&apos;선수 등록&apos; 버튼으로 오늘 온 사람을 추가하세요</p>
+            <Button size="lg" className="h-11" onClick={onAddPlayerClick}>
+              <UserPlus className="h-3.5 w-3.5 mr-1" />
+              선수 등록
+            </Button>
+          </div>
+        ) : sortedPlayers.length === 0 && filter === 'attending' && absentCount > 0 ? (
+          <div className="px-4 py-10 text-center text-sm text-gray-500">오늘 온 사람부터 체크하세요</div>
+        ) : sortedPlayers.length === 0 ? (
+          <div className="px-4 py-6 text-center text-sm text-gray-500">해당 조건의 선수가 없습니다</div>
+        ) : (
+          <div className="border-t border-gray-100">
+            {sortedPlayers.map((player) => {
+              const rowClass = 'flex min-h-[60px] items-center gap-2 border-b border-gray-100 bg-white';
+              if (selectionMode) {
+                const isSelected = selectedIds.has(player.id);
+                return (
+                  <div
+                    key={player.id}
+                    role="checkbox"
+                    aria-checked={isSelected}
+                    aria-label={player.name}
+                    tabIndex={0}
+                    onClick={() => toggleSelected(player.id)}
+                    onKeyDown={(e) => handleCardKeyDown(e, player.id)}
+                    className={`${rowClass} cursor-pointer px-4 ${isSelected ? 'bg-blue-50' : ''}`}
+                  >
+                    <span
+                      aria-hidden
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded border ${
+                        isSelected ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white'
+                      }`}
+                    >
+                      {isSelected && <Check className="h-4 w-4" />}
+                    </span>
+                    {rowBody(player)}
+                  </div>
+                );
+              }
+              // 행 자체는 눌러도 아무 일도 없다. 스크롤하다 닿아서 뭔가 바뀌는 사고를 막으려는 의도다.
+              return (
+                <div key={player.id} data-testid="player-row" className={`${rowClass} pl-4 pr-1`}>
+                  {rowBody(player)}
+                  <button
+                    type="button"
+                    aria-label={`${player.name} 수정`}
+                    disabled={player.status === 'playing' || player.status === 'queued'}
+                    onClick={() => onEditPlayer(player)}
+                    className="flex h-11 w-11 shrink-0 items-center justify-center text-gray-500 disabled:opacity-40"
+                  >
+                    <Pencil className="h-[18px] w-[18px]" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {showBottomBar && <div aria-hidden className="h-24" />}
+
+        {selectionMode && (
+          <div
+            role="region"
+            aria-label="선택한 선수 일괄 변경"
+            className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 flex gap-2 border-t border-gray-200 bg-white px-4 py-2.5"
+          >
+            <button
+              type="button"
+              disabled={!canRest}
+              onClick={() => onBulkAction('rest', selectedIdList, { withUndo: true })}
+              className="h-12 flex-1 rounded-xl border border-gray-300 bg-white text-[15px] font-medium disabled:opacity-40"
+            >
+              휴식
+            </button>
+            <button
+              type="button"
+              disabled={!canUnattend}
+              onClick={() => onBulkAction('unattend', selectedIdList, { withUndo: true })}
+              className="h-12 flex-1 rounded-xl border border-gray-300 bg-white text-[15px] font-medium disabled:opacity-40"
+            >
+              참석 해제
+            </button>
+            <button
+              type="button"
+              disabled={selectedCount === 0}
+              onClick={() => setMoreOpen(true)}
+              className="h-12 flex-[0.8] rounded-xl border border-gray-300 bg-white text-[15px] font-medium disabled:opacity-40"
+            >
+              더보기
+            </button>
+          </div>
+        )}
+
+        {showNextBar && (
+          <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 border-t border-gray-200 bg-white px-4 py-2.5">
+            {attendingCount === 0 ? (
+              <button
+                type="button"
+                onClick={onOpenAttendancePicker}
+                className="flex h-12 w-full items-center justify-center rounded-xl bg-gray-900 text-base font-bold text-white"
+              >
+                참석자 체크
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onGoToPick}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gray-900 text-base font-bold text-white"
+              >
+                다음: 팀 뽑기
+                <ArrowRight className="h-[18px] w-[18px]" />
+              </button>
+            )}
+          </div>
+        )}
+
+        <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
+          <SheetContent side="bottom" className="gap-2 rounded-t-2xl pb-6">
+            <SheetHeader>
+              <SheetTitle>{selectedCount}명에게 적용</SheetTitle>
+              <SheetDescription className="sr-only">선택한 선수에게 한 번에 적용할 변경을 고릅니다</SheetDescription>
+            </SheetHeader>
+            <div className="flex flex-col px-2">
+              {moreActions.length === 0 ? (
+                <p className="px-2 py-4 text-sm text-gray-500">함께 바꿀 수 있는 상태가 없어요</p>
+              ) : (
+                moreActions.map(({ action, label, icon: Icon }) => (
+                  <button
+                    key={action}
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onBulkAction(action, selectedIdList);
+                    }}
+                    className="flex h-12 items-center gap-3 rounded-lg px-3 text-left text-[15px] active:bg-gray-100"
+                  >
+                    <Icon className="h-4 w-4 text-gray-500" />
+                    {label}
+                  </button>
+                ))
+              )}
+            </div>
+          </SheetContent>
+        </Sheet>
+      </div>
+    );
+  };
+
+  if (isMobile) return renderMobile();
 
   return (
     <div className="flex flex-col gap-3 md:h-full md:min-h-0">
