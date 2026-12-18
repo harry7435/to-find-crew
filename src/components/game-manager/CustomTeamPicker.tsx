@@ -5,7 +5,7 @@ import { Player, GameRecord } from '@/hooks/useGameManager';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Star, Check, Clock, Trophy } from 'lucide-react';
-import { formatElapsed } from '@/utils/formatElapsed';
+import { formatWaiting } from '@/utils/formatElapsed';
 import { useTicker } from '@/hooks/useTicker';
 import TeamCourtBox from '@/components/game-manager/TeamCourtBox';
 import TeamPickActions from '@/components/game-manager/TeamPickActions';
@@ -135,7 +135,7 @@ export default function CustomTeamPicker({
     const isSelected = selectedPlayers.find((p) => p.id === player.id);
     const isPinned = player.pinned === true;
     const canSelect = selectedPlayers.length < 4 || isSelected;
-    const waitingLabel = formatElapsed(player.waitingSince, now);
+    const waitingLabel = formatWaiting(player.waitingSince, now);
     const genderColor = getGenderColor(player.gender);
 
     return (
@@ -185,6 +185,11 @@ export default function CustomTeamPicker({
 
   const eligibleCount = activePlayers.length + playingPlayers.length;
   const absentCount = players.filter((p) => !p.attending).length;
+  // 게임중 선수를 포함하면 4명이 되는 경우 — 대기열에 이미 있는 선수는 어느 쪽이든 못 고른다
+  const hiddenPlayingCount = includePlaying
+    ? 0
+    : players.filter((p) => p.status === 'playing' && !queuedPlayerIds.has(p.id)).length;
+  const canReachWithPlaying = eligibleCount + hiddenPlayingCount >= 4;
   const isComplete = selectedPlayers.length === 4;
   const showList = !isComplete || isEditingSelection;
   const b = boundedOnDesktop;
@@ -203,14 +208,14 @@ export default function CustomTeamPicker({
               showPartnerCounts
               games={games}
             />
-            <p className="text-center text-xs text-gray-400 mt-1">선수를 탭한 뒤 다른 선수를 탭하면 자리가 바뀝니다</p>
+            <p className="text-center text-sm text-gray-500 mt-1">선수를 탭한 뒤 다른 선수를 탭하면 자리가 바뀝니다</p>
           </div>
         </div>
       ) : (
         <div className={`flex flex-col border rounded-xl ${b ? 'md:flex-1 md:min-h-0' : ''}`}>
           <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 pt-3 pb-2">
             <h3 className="text-base md:text-lg font-semibold flex items-center gap-2">
-              활성 선수 선택
+              선수 4명 고르기
               <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
                 {selectedPlayers.length}/4 선택
               </Badge>
@@ -252,7 +257,23 @@ export default function CustomTeamPicker({
           >
             {eligibleCount < 4 && (
               <div className="flex flex-col items-center gap-2 py-3 text-center">
-                <p className="text-sm text-gray-500">최소 4명의 활성 선수가 필요합니다 (현재: {eligibleCount}명)</p>
+                {!includePlaying && canReachWithPlaying ? (
+                  <>
+                    <p className="text-sm text-gray-500">
+                      쉬는 선수가 {eligibleCount}명뿐이에요. 게임중인 선수도 고를 수 있어요
+                    </p>
+                    <Button variant="secondary" size="sm" onClick={() => onIncludePlayingChange(true)}>
+                      게임중인 선수 포함
+                    </Button>
+                  </>
+                ) : (
+                  <p className="text-sm text-gray-500">
+                    {absentCount > 0
+                      ? `참석한 선수가 부족해요 (고를 수 있는 선수 ${eligibleCount}명)`
+                      : `고를 수 있는 선수가 부족해요 (${eligibleCount}명)`}
+                  </p>
+                )}
+                {queuedPlayerIds.size > 0 && <p className="text-xs text-gray-400">대기열에 있는 선수는 제외돼요</p>}
                 {onOpenAttendancePicker && absentCount > 0 && (
                   <Button variant="secondary" size="sm" onClick={onOpenAttendancePicker}>
                     미참석 {absentCount}명 중 참석자 선택

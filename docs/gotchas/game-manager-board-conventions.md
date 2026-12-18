@@ -8,7 +8,7 @@
   `selectedPlayers`, `isEditingSelection` (named `isEditingCustomPick` in
   `OrganizerBoard.tsx`/`game-manager/page.tsx`), and `includePlaying` all follow it — the state lives in
   `useTeamPickSelection` (called by the parent) and both button locations render the same
-  `TeamPickActions` group (확정 / 랜덤 뽑기·다시 뽑기 / 다시 선택 / 취소): the parent's desktop header
+  `TeamPickActions` group (대기열에 넣기 / 랜덤 뽑기·다시 뽑기 / 선수 바꾸기 / 선택 비우기): the parent's desktop header
   next to `TabsList`, and `CustomTeamPicker`'s own mobile-only row (the bottom `md:hidden` block).
   `includePlaying` was lifted because the header's 랜덤 뽑기 needs the same candidate set the list
   shows (`getPickCandidates`).

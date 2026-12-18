@@ -425,9 +425,16 @@ export function useBoardRealtime(sessionId: string) {
     async (attendingIds: string[]): Promise<boolean> => {
       const nowIso = new Date().toISOString();
       const attendingSet = new Set(attendingIds);
+      // 게임중·대기 여부는 스냅샷 status가 아니라 DB에서 다시 본다. 모임 마무리처럼 코트·대기열을 비운
+      // 직후에 부르면 스냅샷이 아직 다시 그려지기 전이라, 방금 풀려난 선수를 게임중으로 보고 건너뛴다.
+      const allIds = playersRef.current.map((p) => p.id);
+      const { busy, error: busyError } = allIds.length
+        ? await fetchBusyPlayers(sessionId, allIds)
+        : { busy: { playing: new Set<string>(), queued: new Set<string>() }, error: null };
+      if (!busy) return fail('참석 상태를 변경하지 못했습니다. 다시 시도해주세요', busyError);
       const results = await Promise.all(
         playersRef.current
-          .filter((p) => p.status !== 'playing' && p.status !== 'queued')
+          .filter((p) => !busy.playing.has(p.id) && !busy.queued.has(p.id))
           .map((p) => {
             const shouldAttend = attendingSet.has(p.id);
             if (shouldAttend === (p.attending === true)) return Promise.resolve(true);
@@ -447,7 +454,7 @@ export function useBoardRealtime(sessionId: string) {
       await loadSnapshot();
       return true;
     },
-    [loadSnapshot, fail],
+    [sessionId, loadSnapshot, fail],
   );
 
   // 선택한 선수를 한꺼번에 삭제한다. 게임중/대기열에 있는 사람은 스냅샷이 아니라 board_games에서

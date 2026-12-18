@@ -95,13 +95,16 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     if (next === 'players') setLeftTab('pool');
     if (next === 'pick') setLeftTab('pick');
   }, []);
-  // 코트 관리가 대기열보다 중요한 정보라, 기본값은 접어서 코트 관리가 남는 세로 공간을 다 쓰게 한다.
-  const [isQueueExpanded, setIsQueueExpanded] = useState(false);
+  // 대기열이 접혀 있으면 처음 쓰는 운영자가 "게임이 어디 쌓이는지" 못 찾아서 기본은 펼친다.
+  const [isQueueExpanded, setIsQueueExpanded] = useState(true);
   const [attendanceFilter, setAttendanceFilter] = useState<AttendanceFilter>('attending');
   // 확정 요청 중에는 뽑은 4명을 화면에 남겨 두고 버튼만 잠근다. 예전처럼 먼저 비우면
   // 응답이 올 때까지 팀이 화면 어디에도 없는 공백이 생겨 "어디 갔지?"가 된다.
   const [isSubmittingGame, setIsSubmittingGame] = useState(false);
   const [moving, setMoving] = useState<string | null>(null);
+  const [showIndividualReset, setShowIndividualReset] = useState(false);
+  /** 게임 종료 요청이 진행 중인 코트. endCourtGame은 실시간 스냅샷이 갱신되기까지 2~3초 걸려 별도 피드백이 필요하다. */
+  const [endingCourtId, setEndingCourtId] = useState<string | null>(null);
   const [assigning, setAssigning] = useState<{ queueItemId: string; courtId: string } | null>(null);
   const queueArrival = useArrivalHighlight();
   const courtArrival = useArrivalHighlight();
@@ -215,6 +218,18 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     [assigning, assignQueueToCourt, courts, flashCourt],
   );
 
+  // 빈 코트에 바로 넣을 수 있는 첫 대기 게임 — 4명 모두 다른 코트에서 게임중이 아니어야 한다
+  const nextAssignable = useMemo(
+    () => queue.find((q) => q.playerIds.every((id) => players.find((p) => p.id === id)?.status !== 'playing')) ?? null,
+    [queue, players],
+  );
+  const handleAssignNext = useCallback(
+    (courtId: string) => {
+      if (nextAssignable) void handleAssignQueueToCourt(nextAssignable.id, courtId);
+    },
+    [nextAssignable, handleAssignQueueToCourt],
+  );
+
   const handleMoveQueueItem = useCallback(
     async (queueItemId: string, direction: 'up' | 'down') => {
       if (moving) return;
@@ -265,11 +280,16 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
         await confirm({
           title: `${court.name} 게임을 종료하시겠습니까?`,
           confirmText: '종료',
-          variant: 'destructive',
         })
       ) {
-        if (await endCourtGame(id)) {
-          toast.success(`${court.name} 게임이 종료되었습니다. 선수들이 복귀했습니다`);
+        setEndingCourtId(id);
+        try {
+          if (await endCourtGame(id)) {
+            toast.success(`${court.name} 게임이 종료되었습니다. 선수들이 복귀했습니다`);
+          }
+        } finally {
+          // 다른 코트 종료가 그 사이 시작됐으면 그 잠금은 남겨 둔다
+          setEndingCourtId((cur) => (cur === id ? null : cur));
         }
       }
     },
@@ -390,7 +410,21 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     async (attendingIds: string[]) => {
       resetPick();
       if (await setAttendingBulk(attendingIds)) {
-        toast.success(`오늘 참석자 ${attendingIds.length}명이 설정되었습니다`);
+        const message = `오늘 참석자 ${attendingIds.length}명이 설정되었습니다`;
+        if (attendingIds.length >= 4) {
+          // 프로그램 전환이라 MobileTabBar의 수동 전환 핸들러를 거치지 않고 setter를 직접 호출한다.
+          toast.success(message, {
+            action: {
+              label: '팀 뽑으러 가기',
+              onClick: () => {
+                setLeftTab('pick');
+                setMobileTab('pick');
+              },
+            },
+          });
+        } else {
+          toast.success(message);
+        }
       }
     },
     [setAttendingBulk, resetPick],
@@ -503,19 +537,28 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
   const handleWrapUpDay = useCallback(async () => {
     const hasAttending = players.some((p) => p.attending);
     const hasGames = games.length > 0;
-    if (!hasAttending && !hasGames) {
+    const playingCourts = courts.filter((c) => c.playerIds !== null);
+    const hasLiveWork = playingCourts.length > 0 || queue.length > 0;
+    if (!hasAttending && !hasGames && !hasLiveWork) {
       toast.error('참석 처리된 선수도, 게임 기록도 없습니다');
       return;
     }
     if (
       await confirm({
         title: '오늘 모임을 마무리하시겠습니까?',
-        description:
-          '모든 선수의 참석을 해제하고 게임 기록을 삭제합니다. 게임중이거나 대기열에 있는 선수는 참석이 유지됩니다',
+        description: '진행 중인 게임과 대기열을 모두 정리하고, 모든 선수의 참석과 게임 기록을 초기화합니다',
         confirmText: '마무리',
         variant: 'destructive',
       })
     ) {
+      // 코트·대기열을 먼저 비운다. 게임중/대기 선수는 참석 해제에서 빠지므로 이걸 안 하면 하루가 안 끝난다.
+      // 순서대로 하나씩 — 첫 실패에서 멈춘다(실패 알림은 각 함수가 이미 띄운다).
+      for (const court of playingCourts) {
+        if (!(await cancelCourtGame(court.id))) return;
+      }
+      for (const item of queue) {
+        if (!(await removeFromQueue(item.id))) return;
+      }
       if (hasAttending) resetPick();
       const [attendanceReset, gamesReset] = await Promise.all([
         hasAttending ? setAttendingBulk([]) : Promise.resolve(true),
@@ -525,7 +568,18 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
         toast.success('참석 해제와 게임 기록 초기화를 마쳤습니다');
       }
     }
-  }, [players, games.length, setAttendingBulk, resetGames, confirm, resetPick]);
+  }, [
+    players,
+    games.length,
+    courts,
+    queue,
+    cancelCourtGame,
+    removeFromQueue,
+    setAttendingBulk,
+    resetGames,
+    confirm,
+    resetPick,
+  ]);
 
   const handleResetWaitingTimes = useCallback(async () => {
     if (!players.some((p) => p.status === 'active')) {
@@ -687,6 +741,10 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 onCancelGame={handleCancelCourtGame}
                 onMoveGame={handleMoveCourtGame}
                 highlight={courtArrival.arrival}
+                onAssignNext={handleAssignNext}
+                canAssignNext={nextAssignable !== null}
+                assigningNext={assigning !== null || moving !== null}
+                endingCourtId={endingCourtId}
               />
             </CardContent>
           </Card>
@@ -696,7 +754,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-base md:text-lg">
                   대기열
-                  {queue.length > 0 && <span className="text-sm text-gray-500 ml-2">({queue.length}개)</span>}
+                  {queue.length > 0 && <span className="text-sm text-gray-500 ml-2">({queue.length}게임)</span>}
                 </CardTitle>
                 <Button
                   size="sm"
@@ -704,7 +762,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                   onClick={() => setIsQueueExpanded((v) => !v)}
                   className="text-xs text-gray-600 max-md:hidden"
                 >
-                  {isQueueExpanded ? '접기' : `대기 ${queue.length}게임`}
+                  {isQueueExpanded ? '접기' : '펼치기'}
                   {isQueueExpanded ? <ChevronUp className="h-4 w-4 ml-1" /> : <ChevronDown className="h-4 w-4 ml-1" />}
                 </Button>
               </div>
@@ -743,17 +801,30 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
             <h3 className="text-sm font-medium mb-2">초기화</h3>
             <div className="grid grid-cols-1 gap-2">
               <Button onClick={handleWrapUpDay} variant="destructive" size="sm">
-                모임 마무리 (참석 해제 + 기록 초기화)
+                모임 마무리
               </Button>
-              <Button onClick={handleResetWaitingTimes} variant="secondary" size="sm">
-                대기 시간 초기화
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowIndividualReset((v) => !v)}
+                aria-expanded={showIndividualReset}
+                className="text-xs text-gray-600"
+              >
+                개별 초기화 {showIndividualReset ? '▴' : '▾'}
               </Button>
-              <Button onClick={handleResetAttendance} variant="secondary" size="sm">
-                참석 전체 해제
-              </Button>
-              <Button onClick={handleResetGames} variant="outline" size="sm">
-                게임 기록 초기화
-              </Button>
+              {showIndividualReset && (
+                <>
+                  <Button onClick={handleResetWaitingTimes} variant="secondary" size="sm">
+                    대기 시간 초기화
+                  </Button>
+                  <Button onClick={handleResetAttendance} variant="secondary" size="sm">
+                    참석 전체 해제
+                  </Button>
+                  <Button onClick={handleResetGames} variant="outline" size="sm">
+                    게임 기록 초기화
+                  </Button>
+                </>
+              )}
             </div>
           </div>
         </SheetContent>

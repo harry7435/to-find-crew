@@ -157,7 +157,7 @@ export default function TeamCourtBox({
     setSelectedIndex(null);
   };
 
-  const partnerLabel = (count: number) => (count === 0 ? '첫 조합' : `${count}회 조합`);
+  const partnerLabel = (count: number) => (count === 0 ? '처음 짝' : `같이 ${count}번`);
   const isHero = size === 'hero';
   const padding = isHero ? 'p-3' : size === 'full' ? 'p-2' : 'p-1.5';
 

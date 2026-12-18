@@ -66,6 +66,7 @@ export default function GameManagerPage() {
     endCourtGame,
     cancelCourtGame,
     moveCourtGame,
+    clearCourtsAndQueue,
     isLoading,
   } = useGameManager();
   const { readyIds, setReadyMany, removeReady, clearReady, pruneReady } = useReadyFlags('game-manager-ready');
@@ -83,6 +84,7 @@ export default function GameManagerPage() {
   // 모바일 전용: 섹션을 세로로 다 펼치면 한 화면에 안 들어와서 하단 탭으로 하나씩 보여준다.
   const [mobileTab, setMobileTab] = useState<MobileSection>('players');
   const [isMoreSheetOpen, setIsMoreSheetOpen] = useState(false);
+  const [showIndividualReset, setShowIndividualReset] = useState(false);
   const [isMigrateModalOpen, setIsMigrateModalOpen] = useState(false);
   const queueArrival = useArrivalHighlight();
   const courtArrival = useArrivalHighlight();
@@ -205,6 +207,18 @@ export default function GameManagerPage() {
     [assignQueueToCourt, courts, flashCourt],
   );
 
+  // 빈 코트에 바로 넣을 수 있는 첫 대기 게임 — 4명 모두 다른 코트에서 게임중이 아니어야 한다
+  const nextAssignable = useMemo(
+    () => queue.find((q) => q.playerIds.every((id) => players.find((p) => p.id === id)?.status !== 'playing')) ?? null,
+    [queue, players],
+  );
+  const handleAssignNext = useCallback(
+    (courtId: string) => {
+      if (nextAssignable) handleAssignQueueToCourt(nextAssignable.id, courtId);
+    },
+    [nextAssignable, handleAssignQueueToCourt],
+  );
+
   const handleRemoveFromQueue = useCallback(
     async (queueItemId: string) => {
       if (
@@ -255,7 +269,6 @@ export default function GameManagerPage() {
         await confirm({
           title: `${court.name} 게임을 종료하시겠습니까?`,
           confirmText: '종료',
-          variant: 'destructive',
         })
       ) {
         endCourtGame(id);
@@ -360,7 +373,21 @@ export default function GameManagerPage() {
   const handleBulkAttending = useCallback(
     (attendingIds: string[]) => {
       setAttendingBulk(attendingIds);
-      toast.success(`오늘 참석자 ${attendingIds.length}명이 설정되었습니다`);
+      const message = `오늘 참석자 ${attendingIds.length}명이 설정되었습니다`;
+      if (attendingIds.length >= 4) {
+        // 프로그램 전환이라 MobileTabBar의 수동 전환 핸들러를 거치지 않고 setter를 직접 호출한다.
+        toast.success(message, {
+          action: {
+            label: '팀 뽑으러 가기',
+            onClick: () => {
+              setOpenSections((prev) => ({ ...prev, teamPicker: true }));
+              setMobileTab('pick');
+            },
+          },
+        });
+      } else {
+        toast.success(message);
+      }
       resetPick();
     },
     [setAttendingBulk, resetPick],
@@ -479,19 +506,21 @@ export default function GameManagerPage() {
   const handleWrapUpDay = useCallback(async () => {
     const hasAttending = players.some((p) => p.attending);
     const hasGames = games.length > 0;
-    if (!hasAttending && !hasGames) {
+    const hasLiveWork = queue.length > 0 || courts.some((c) => c.playerIds !== null);
+    if (!hasAttending && !hasGames && !hasLiveWork) {
       toast.error('참석 처리된 선수도, 게임 기록도 없습니다');
       return;
     }
     if (
       await confirm({
         title: '오늘 모임을 마무리하시겠습니까?',
-        description:
-          '모든 선수의 참석을 해제하고 게임 기록을 삭제합니다. 게임중이거나 대기열에 있는 선수는 참석이 유지됩니다',
+        description: '진행 중인 게임과 대기열을 모두 정리하고, 모든 선수의 참석과 게임 기록을 초기화합니다',
         confirmText: '마무리',
         variant: 'destructive',
       })
     ) {
+      // 코트·대기열을 먼저 비운다. 게임중/대기 선수는 참석 해제에서 빠지므로 이걸 안 하면 하루가 안 끝난다.
+      if (hasLiveWork) clearCourtsAndQueue();
       if (hasAttending) {
         setAttendingBulk([]);
         resetPick();
@@ -499,7 +528,7 @@ export default function GameManagerPage() {
       if (hasGames) resetGames();
       toast.success('참석 해제와 게임 기록 초기화를 마쳤습니다');
     }
-  }, [players, games.length, setAttendingBulk, resetGames, confirm, resetPick]);
+  }, [players, games.length, courts, queue, clearCourtsAndQueue, setAttendingBulk, resetGames, confirm, resetPick]);
 
   if (isLoading) {
     return (
@@ -664,11 +693,14 @@ export default function GameManagerPage() {
               <div className="flex items-center justify-between">
                 <CardTitle className="text-base md:text-lg">
                   대기열
-                  {queue.length > 0 && <span className="text-sm text-gray-500 ml-2">({queue.length}개)</span>}
+                  {queue.length > 0 && <span className="text-sm text-gray-500 ml-2">({queue.length}게임)</span>}
                 </CardTitle>
-                <ChevronDown
-                  className={`h-4 w-4 text-gray-500 transition-transform duration-200 max-md:hidden ${openSections.queue ? 'rotate-180' : ''}`}
-                />
+                <span className="flex items-center text-xs text-gray-600 max-md:hidden">
+                  {openSections.queue ? '접기' : '펼치기'}
+                  <ChevronDown
+                    className={`h-4 w-4 ml-1 text-gray-500 transition-transform duration-200 ${openSections.queue ? 'rotate-180' : ''}`}
+                  />
+                </span>
               </div>
             </CardHeader>
           </CollapsibleTrigger>
@@ -740,6 +772,8 @@ export default function GameManagerPage() {
                 onCancelGame={handleCancelCourtGame}
                 onMoveGame={handleMoveCourtGame}
                 highlight={courtArrival.arrival}
+                onAssignNext={handleAssignNext}
+                canAssignNext={nextAssignable !== null}
               />
             </CardContent>
           </CollapsibleContent>
@@ -781,24 +815,38 @@ export default function GameManagerPage() {
             <h3 className="text-sm font-medium mb-2">초기화</h3>
             <div className="grid grid-cols-2 gap-2">
               <Button onClick={handleWrapUpDay} variant="destructive" size="sm" className="col-span-2">
-                모임 마무리 (참석 해제 + 기록 초기화)
+                모임 마무리
               </Button>
-              <Button onClick={handleResetPlayerStates} variant="secondary" size="sm">
-                상태 초기화
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowIndividualReset((v) => !v)}
+                aria-expanded={showIndividualReset}
+                className="col-span-2 text-xs text-gray-600"
+              >
+                개별 초기화 {showIndividualReset ? '▴' : '▾'}
               </Button>
-              <Button onClick={handleResetAttendance} variant="secondary" size="sm">
-                참석 전체 해제
-              </Button>
-              <Button onClick={handleResetGames} variant="outline" size="sm">
-                게임 기록 초기화
-              </Button>
-              <Button onClick={handleResetPlayers} variant="destructive" size="sm">
-                선수 목록 초기화
-              </Button>
+              {showIndividualReset && (
+                <>
+                  <Button onClick={handleResetPlayerStates} variant="secondary" size="sm">
+                    상태 초기화
+                  </Button>
+                  <Button onClick={handleResetAttendance} variant="secondary" size="sm">
+                    참석 전체 해제
+                  </Button>
+                  <Button onClick={handleResetGames} variant="outline" size="sm">
+                    게임 기록 초기화
+                  </Button>
+                  <Button onClick={handleResetPlayers} variant="destructive" size="sm">
+                    선수 목록 초기화
+                  </Button>
+                </>
+              )}
             </div>
             <p className="text-xs text-gray-500 mt-2">
-              ⚠️ 모임 마무리: 참석 해제 + 게임 기록 삭제 | 상태 초기화: 휴식·필수포함·준비완료 해제 | 참석 해제: 오늘
-              참석 전원 off | 게임/선수 초기화: 되돌릴 수 없음
+              ⚠️ 모임 마무리: 진행 중인 게임·대기열 정리 + 참석 해제 + 게임 기록 삭제
+              {showIndividualReset &&
+                ' | 상태 초기화: 휴식·필수포함·준비완료 해제 | 참석 해제: 오늘 참석 전원 off | 게임/선수 초기화: 되돌릴 수 없음'}
             </p>
           </div>
         </SheetContent>

@@ -6,13 +6,31 @@ import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import OrganizerBoard from '@/components/badminton/OrganizerBoard';
 import SpectatorBoard from '@/components/badminton/SpectatorBoard';
 import UserInfoModal from '@/components/badminton/UserInfoModal';
 import { BadmintonSession } from '@/types/badminton';
 import { useAuth } from '@/contexts/AuthContext';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import { ArrowLeft, Calendar, Eye, History, LogOut, MapPin, Copy, Share2, QrCode, Settings } from 'lucide-react';
+import {
+  ArrowLeft,
+  Calendar,
+  Eye,
+  History,
+  LogOut,
+  MapPin,
+  Copy,
+  Share2,
+  UserPlus,
+  MoreHorizontal,
+  Settings,
+} from 'lucide-react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
@@ -324,7 +342,7 @@ export default function SessionDetailPage() {
 
   const isCreator = user?.id === session.creator_id;
   const isOrganizer = isCreator || (!!user && (session.session_organizers ?? []).some((o) => o.user_id === user.id));
-  // 모임장은 나갈 수 없고(모임 삭제는 모임 관리에서), 게스트는 본인 확인 수단이 없어 운영진이 빼준다.
+  // 모임장은 나갈 수 없고(모임 삭제는 모임 설정에서), 게스트는 본인 확인 수단이 없어 운영진이 빼준다.
   const canLeave =
     !!user &&
     !isCreator &&
@@ -369,27 +387,38 @@ export default function SessionDetailPage() {
             {/* 초대(코드·QR·공유)는 운영진 몫이다. 관전자 화면에는 보는 기능만 둔다. */}
             {isOrganizer && (
               <>
-                <Button variant="outline" size="sm" onClick={copyAccessCode} className="font-mono text-xs">
-                  <Copy className="h-3.5 w-3.5 mr-1" />
-                  {session.access_code}
-                </Button>
                 <Link href={`/badminton/edit/${session.id}`}>
                   <Button variant="outline" size="sm" className="cursor-pointer text-xs">
                     <Settings className="h-3.5 w-3.5 mr-1" />
-                    모임 관리
+                    모임 설정
                   </Button>
                 </Link>
                 <Button variant="outline" size="sm" onClick={() => setShowQRCode(true)} className="text-xs">
-                  <QrCode className="h-3.5 w-3.5 mr-1" />
-                  QR 코드
-                </Button>
-                <Button variant="outline" size="sm" onClick={shareSession} className="text-xs">
-                  <Share2 className="h-3.5 w-3.5 mr-1" />
-                  공유
+                  <UserPlus className="h-3.5 w-3.5 mr-1" />
+                  초대·공유
                 </Button>
               </>
             )}
-            {canLeave && (
+            {canLeave && isOrganizer && (
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm" aria-label="더보기" className="px-2">
+                    <MoreHorizontal className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    onSelect={handleLeaveSession}
+                    disabled={isLeaving}
+                    className="text-red-600 focus:text-red-700"
+                  >
+                    <LogOut className="h-3.5 w-3.5 mr-1" />
+                    참가 취소
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            {canLeave && !isOrganizer && (
               <Button
                 variant="outline"
                 size="sm"
@@ -455,23 +484,38 @@ export default function SessionDetailPage() {
       <Dialog open={showQRCode} onOpenChange={setShowQRCode}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>QR 코드로 참가하기</DialogTitle>
+            <DialogTitle>초대·공유</DialogTitle>
           </DialogHeader>
-          <div className="flex flex-col items-center space-y-4">
-            <div className="p-4 bg-white rounded-lg border-2">
-              <QRCodeSVG
-                value={`${window.location.origin}/badminton/invite/${session.access_code}`}
-                size={256}
-                level="H"
-              />
-            </div>
-            <div className="text-center space-y-2">
+          <div className="space-y-5">
+            <section className="flex flex-col items-center space-y-3">
+              <h3 className="self-start text-sm font-semibold text-gray-900">참가 초대</h3>
+              <div className="p-4 bg-white rounded-lg border-2">
+                <QRCodeSVG
+                  value={`${window.location.origin}/badminton/invite/${session.access_code}`}
+                  size={200}
+                  level="H"
+                />
+              </div>
               <p className="text-sm text-gray-600">QR 코드를 스캔하면 바로 참가할 수 있습니다</p>
-              <Button variant="outline" size="sm" onClick={copyInviteLink}>
-                <Copy className="h-4 w-4 mr-2" />
-                초대 링크 복사
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button variant="outline" size="sm" onClick={copyAccessCode} className="font-mono text-xs">
+                  <Copy className="h-3.5 w-3.5 mr-1" />
+                  {session.access_code}
+                </Button>
+                <Button variant="outline" size="sm" onClick={copyInviteLink}>
+                  <Copy className="h-4 w-4 mr-2" />
+                  초대 링크 복사
+                </Button>
+              </div>
+            </section>
+            <section className="space-y-2 border-t pt-4">
+              <h3 className="text-sm font-semibold text-gray-900">관전용 현황판</h3>
+              <p className="text-sm text-gray-600">참가 없이 게임 현황만 보는 링크</p>
+              <Button variant="outline" size="sm" onClick={shareSession}>
+                <Share2 className="h-4 w-4 mr-2" />
+                현황판 링크 공유
               </Button>
-            </div>
+            </section>
           </div>
         </DialogContent>
       </Dialog>
