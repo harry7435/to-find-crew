@@ -1,7 +1,7 @@
 import './instrument';
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import { HttpException, ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
@@ -17,7 +17,17 @@ async function bootstrap() {
   const express = app.getHttpAdapter().getInstance() as { set(key: string, value: unknown): void };
   express.set('etag', false);
   express.set('x-powered-by', false);
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      transform: true,
+      // Nest 기본 모양({ statusCode, message: [], error }) 대신 기존 Next 라우트의 { error: string }을 유지한다.
+      exceptionFactory: (errors) => {
+        const message = Object.values(errors[0]?.constraints ?? {})[0] ?? 'Invalid request';
+        return new HttpException({ error: message }, 400);
+      },
+    }),
+  );
   app.enableShutdownHooks();
   await app.listen(process.env.PORT ?? 4000, '0.0.0.0');
 }
