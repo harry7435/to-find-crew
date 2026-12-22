@@ -18,6 +18,7 @@ import SpectatorBoard from '@/components/badminton/SpectatorBoard';
 import UserInfoModal from '@/components/badminton/UserInfoModal';
 import { BadmintonSession } from '@/types/badminton';
 import { useAuth } from '@/contexts/AuthContext';
+import { apiFetch } from '@/lib/api-fetch';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import {
   ArrowLeft,
@@ -236,7 +237,7 @@ export default function SessionDetailPage() {
 
     setIsLeaving(true);
     try {
-      const response = await fetch('/api/badminton/sessions/leave', {
+      const response = await apiFetch('/api/badminton/sessions/leave', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ session_id: sessionId }),
