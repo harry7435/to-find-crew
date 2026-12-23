@@ -150,6 +150,25 @@
   queued", the queue card's wait badge doesn't use it: `GameQueue`/`SpectatorBoard` show
   `최장 {elapsed}` from the earliest `waitingSince` among members who aren't `playing`
   (`getLongestRestSince` in `src/utils/queueWait.ts`), hidden when no member qualifies.
+- **Queue item "선수 바꾸기" (`updateQueueItemPlayers`) edits a queued game in place; `queued_at` is untouched so it keeps its spot.**
+  `useBoardRealtime` order: busy check (`fetchBusyPlayers(..., queueItemId)` excludes this item; another queued game's
+  player → reject) → read current `player_ids` → UPDATE the row **first** (`.eq('status','queued').select('id')`, 0 rows =
+  "이미 처리된 대기열입니다", no `cause`) → added players `queued`+`pinned:false` (playing ones: `pinned:false` only) →
+  removed non-playing players `active`. `waiting_since` is never written (same rule as enqueue/remove). Row first is safe
+  because `buildSnapshot` derives playing/queued from `board_games`; `fetchBusyPlayers` reads `board_games` too, so a failed state
+  write is only reported (inside `updatePlayerStates`) and the edit still returns success, with no rollback of the row. `useGameManager` mirrors it on local state — change both.
+  **While editing (`editingQueueItemId` in `OrganizerBoard`/`game-manager/page.tsx`), the picker gets `pickQueuedPlayerIds`
+  (queue minus the edited item) and `pickPlayers` (that item's `queued` players shown as `active`) — `getPickCandidates`
+  only accepts `active`, so without the status mapping the item's own players could not be re-picked.** `PlayerList` keeps
+  the real `queuedPlayerIds`/`players`. The parent captures `baseIds` (the item's `playerIds`) and the previous `includePlaying`
+  at edit entry (`editSessionRef`); `updateQueueItemPlayers(id, ids, baseIds)` rejects when the row's current `player_ids`
+  differ from `baseIds` (order-sensitive, compared in JS — not PostgREST `.eq` on the array; "다른 운영진이 먼저…", no `cause`),
+  and the trial hook mirrors it. Every way edit mode ends (cancel, success, own assign/cancel, vanish) goes through `endEdit()`,
+  which restores `includePlaying` (entry auto-enables it when a member is `playing`). If the edited item vanishes from
+  `queue`, the effect ends edit mode **and clears the selection** (those picked objects are `active`-mapped copies, stale as a
+  normal pick) with one toast — suppressed when this client caused it (`selfHandledItemRef`: own confirm/assign/cancel, e.g.
+  confirm failing with "이미 처리된 대기열입니다" already toasted). The ref is cleared by `endEdit`, not in `finally`, because
+  the snapshot render and the post-`await` code have no fixed order. Entry is ignored while `isSubmittingGame`.
 
 ## 모바일(<md) 전용 트리와 되돌리기
 

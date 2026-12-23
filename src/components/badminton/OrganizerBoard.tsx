@@ -68,6 +68,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     renameCourt,
     enqueueGame,
     removeFromQueue,
+    updateQueueItemPlayers,
     moveQueueItem,
     assignQueueToCourt,
     endCourtGame,
@@ -157,6 +158,36 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
 
   // 대기 게임에 속한 선수 — 직접 선택에서 중복 대기를 막는다
   const queuedPlayerIds = useMemo(() => new Set(queue.flatMap((q) => q.playerIds)), [queue]);
+  // 대기 게임 수정 중인 항목. 그 항목의 4명은 대기 중이어도 후보로 다시 고를 수 있어야 하므로
+  // 팀 뽑기(훅·피커)에는 이 항목을 뺀 대기 선수/상태를 넘긴다. 인원 풀(PlayerList)은 원래 값을 쓴다.
+  const [editingQueueItemId, setEditingQueueItemId] = useState<string | null>(null);
+  const editingQueueItemIdRef = useRef(editingQueueItemId);
+  editingQueueItemIdRef.current = editingQueueItemId;
+  // 수정을 시작할 때의 값: 항목의 player_ids(그사이 다른 운영진이 바꿨는지 서버에서 비교)와 게임중 포함 스위치(끝나면 복원).
+  const editSessionRef = useRef<{ baseIds: string[]; prevIncludePlaying: boolean } | null>(null);
+  // 내가 직접 확정/배정/취소한 수정 중 항목. 그 항목이 사라지는 건 정상이라 "이미 처리됐다"는 토스트를 막는다.
+  // 렌더와 await 이후 코드의 선후가 정해져 있지 않아 finally에서 비우지 않고, 수정이 끝날 때(endEdit) 비운다.
+  const selfHandledItemRef = useRef<string | null>(null);
+  const editingQueueIndex = editingQueueItemId ? queue.findIndex((q) => q.id === editingQueueItemId) : -1;
+  const editingQueueItem = editingQueueIndex >= 0 ? queue[editingQueueIndex] : null;
+  const pickQueuedPlayerIds = useMemo(
+    () =>
+      editingQueueItem
+        ? new Set(queue.filter((q) => q.id !== editingQueueItem.id).flatMap((q) => q.playerIds))
+        : queuedPlayerIds,
+    [queue, queuedPlayerIds, editingQueueItem],
+  );
+  const pickPlayers = useMemo(
+    () =>
+      editingQueueItem
+        ? players.map((p) =>
+            editingQueueItem.playerIds.includes(p.id) && p.status === 'queued'
+              ? { ...p, status: 'active' as const }
+              : p,
+          )
+        : players,
+    [players, editingQueueItem],
+  );
   const pairHistory = useMemo(() => buildPairHistory(games, courts), [games, courts]);
   const {
     selectedPlayers,
@@ -171,7 +202,16 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     recommendPick: handleRecommendPick,
     reset: resetPick,
     dropPlayers: dropPickedPlayers,
-  } = useTeamPickSelection(players, queuedPlayerIds, pairHistory);
+  } = useTeamPickSelection(pickPlayers, pickQueuedPlayerIds, pairHistory);
+
+  // 수정 모드를 끝내고, 수정하려고 자동으로 켠 '게임중 포함'을 원래대로 돌린다. 선택 비우기는 호출부가 한다.
+  const endEdit = useCallback(() => {
+    const session = editSessionRef.current;
+    editSessionRef.current = null;
+    selfHandledItemRef.current = null;
+    setEditingQueueItemId(null);
+    if (session) setIncludePlaying(session.prevIncludePlaying);
+  }, [setIncludePlaying]);
 
   const playerGameCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -231,12 +271,18 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
       const court = courts.find((c) => c.id === courtId);
       const prevTab = mobileTab;
       setAssigning({ queueItemId, courtId });
+      const wasEditing = editingQueueItemIdRef.current === queueItemId;
+      if (wasEditing) selfHandledItemRef.current = queueItemId;
       // 모바일: 쓰기가 끝나길(2~3초) 기다리지 않고 바로 코트 탭으로 간다. 안 그러면 그동안 대기열이 빈 채로 보인다.
       // 프로그램 전환이라 MobileTabBar의 수동 전환(스크롤 맨 위)을 거치지 않고 setter를 직접 부른다.
       setMobileTab('courts');
       if (isMobile && prevTab !== 'courts') window.scrollTo({ top: 0, behavior: 'auto' });
       try {
         if (await assignQueueToCourt(queueItemId, courtId)) {
+          if (wasEditing && editingQueueItemIdRef.current === queueItemId) {
+            endEdit();
+            resetPick();
+          }
           flashCourt(courtId, '게임 시작');
           toast.success(`${court?.name ?? '코트'}에서 게임을 시작했어요`);
           // 대기열 항목 id가 곧 board_games.id 다. 기다리지 않는다 — 알림 실패가 보드 조작을 막으면 안 된다.
@@ -249,7 +295,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
         setAssigning(null);
       }
     },
-    [assigning, returningCourtId, assignQueueToCourt, courts, flashCourt, mobileTab, isMobile],
+    [assigning, returningCourtId, assignQueueToCourt, courts, flashCourt, mobileTab, isMobile, endEdit, resetPick],
   );
 
   // 빈 코트에 바로 넣을 수 있는 첫 대기 게임 — 4명 모두 다른 코트에서 게임중이 아니어야 한다
@@ -286,12 +332,17 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
           cancelText: '닫기',
         })
       ) {
+        if (editingQueueItemIdRef.current === queueItemId) selfHandledItemRef.current = queueItemId;
         if (await removeFromQueue(queueItemId)) {
+          if (editingQueueItemIdRef.current === queueItemId) {
+            endEdit();
+            resetPick();
+          }
           toast.success('대기열에서 취소되었습니다');
         }
       }
     },
-    [removeFromQueue, confirm],
+    [removeFromQueue, confirm, endEdit, resetPick],
   );
 
   const handleRemoveCourt = useCallback(
@@ -392,6 +443,26 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     const playerIds = picked.map((p) => p.id) as [string, string, string, string];
     setIsSubmittingGame(true);
     try {
+      if (editingQueueItem) {
+        // 대기 게임 수정: 항목은 그대로 두고 선수만 바꾼다(대기 순서 유지)
+        const itemId = editingQueueItem.id;
+        const number = editingQueueIndex + 1;
+        selfHandledItemRef.current = itemId;
+        const baseIds = editSessionRef.current?.baseIds ?? editingQueueItem.playerIds;
+        if (await updateQueueItemPlayers(itemId, playerIds, baseIds)) {
+          endEdit();
+          resetPick();
+          setIsQueueExpanded(true);
+          setMobileTab('queue');
+          flashQueue(itemId, `수정됨 · ${number}번째`);
+          toast.success(`대기 ${number}번 게임의 선수를 바꿨어요`);
+        } else if (editingQueueItemIdRef.current === itemId) {
+          // 항목이 그사이 사라졌다면 effect가 수정 모드를 끝내므로, 아직 수정 중일 때만 선택을 되살린다
+          setSelectedPlayers(picked);
+          setIsEditingCustomPick(false);
+        }
+        return;
+      }
       if (await enqueueGame(playerIds)) {
         resetPick();
         setPendingEnqueue(playerIds);
@@ -405,7 +476,70 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     } finally {
       setIsSubmittingGame(false);
     }
-  }, [selectedPlayers, isSubmittingGame, enqueueGame, resetPick, setSelectedPlayers, setIsEditingCustomPick]);
+  }, [
+    selectedPlayers,
+    isSubmittingGame,
+    enqueueGame,
+    updateQueueItemPlayers,
+    editingQueueItem,
+    editingQueueIndex,
+    endEdit,
+    flashQueue,
+    resetPick,
+    setSelectedPlayers,
+    setIsEditingCustomPick,
+  ]);
+
+  // 대기 게임의 4명을 팀 뽑기 선택으로 불러온다(자리 순서 그대로). 진행 중이던 선택은 덮어쓴다.
+  const handleEditQueuePlayers = useCallback(
+    (queueItemId: string) => {
+      if (isSubmittingGame) return;
+      const item = queue.find((q) => q.id === queueItemId);
+      if (!item) return;
+      const picked = item.playerIds
+        .map((id) => players.find((p) => p.id === id))
+        .filter((p): p is Player => p !== undefined)
+        .map((p) => (p.status === 'queued' ? { ...p, status: 'active' as const } : p));
+      // 수정 항목을 갈아타도 맨 처음 값을 기억한다
+      editSessionRef.current = {
+        baseIds: [...item.playerIds],
+        prevIncludePlaying: editSessionRef.current?.prevIncludePlaying ?? includePlaying,
+      };
+      selfHandledItemRef.current = null;
+      setEditingQueueItemId(queueItemId);
+      setSelectedPlayers(picked);
+      setIsEditingCustomPick(false);
+      if (picked.some((p) => p.status === 'playing')) setIncludePlaying(true);
+      goToPickTab();
+    },
+    [
+      isSubmittingGame,
+      queue,
+      players,
+      includePlaying,
+      setSelectedPlayers,
+      setIsEditingCustomPick,
+      setIncludePlaying,
+      goToPickTab,
+    ],
+  );
+
+  const handleCancelEditQueue = useCallback(() => {
+    endEdit();
+    resetPick();
+  }, [endEdit, resetPick]);
+
+  // 수정 중인 항목이 사라지면(내 배정·취소·확정 실패, 또는 다른 운영진의 처리) 수정 모드를 끝내고 선택도 비운다.
+  // 선택에 든 선수 객체는 status가 'active'로 바뀐 사본이라 일반 선택으로 남기면 낡은 값이 된다.
+  // 토스트는 내가 한 일이 아닐 때만 띄운다.
+  useEffect(() => {
+    if (editingQueueItemId && !queue.some((q) => q.id === editingQueueItemId)) {
+      const selfHandled = selfHandledItemRef.current === editingQueueItemId;
+      endEdit();
+      resetPick();
+      if (!selfHandled) toast.error('대기 게임이 이미 처리돼서 수정을 취소했어요');
+    }
+  }, [editingQueueItemId, queue, endEdit, resetPick]);
 
   const handleEditPlayer = useCallback((player: Player) => setEditingPlayer(player), []);
 
@@ -757,7 +891,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
               className="flex-none px-6 pb-6 max-md:px-0 max-md:pb-0 md:flex md:flex-col md:flex-1 md:min-h-0"
             >
               <CustomTeamPicker
-                players={players}
+                players={pickPlayers}
                 games={games}
                 selectedPlayers={selectedPlayers}
                 onSelectedPlayersChange={setSelectedPlayers}
@@ -773,7 +907,9 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 onOpenAttendancePicker={() => setIsAttendancePickerOpen(true)}
                 isEditingSelection={isEditingCustomPick}
                 onEditingSelectionChange={setIsEditingCustomPick}
-                queuedPlayerIds={queuedPlayerIds}
+                queuedPlayerIds={pickQueuedPlayerIds}
+                editingQueueNumber={editingQueueItem ? editingQueueIndex + 1 : null}
+                onCancelEditQueue={handleCancelEditQueue}
                 boundedOnDesktop
                 isSubmitting={isSubmittingGame}
               />
@@ -855,6 +991,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 players={players}
                 onAssignCourt={handleAssignQueueToCourt}
                 onRemove={handleRemoveFromQueue}
+                onEditPlayers={handleEditQueuePlayers}
                 onMove={handleMoveQueueItem}
                 moving={moving}
                 assigning={assigning}

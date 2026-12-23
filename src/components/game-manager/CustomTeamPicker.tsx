@@ -49,6 +49,34 @@ interface CustomTeamPickerProps {
   isSubmitting?: boolean;
   /** 대기 게임에 속한 모든 선수 id. 이미 대기열에 있는 선수는 토글과 관계없이 고를 수 없다(코트 1 + 대기 1). */
   queuedPlayerIds: Set<string>;
+  /** 대기 게임을 수정하는 중이면 그 항목의 대기 번호(1부터). 배너와 확정 버튼 문구가 바뀐다. */
+  editingQueueNumber?: number | null;
+  /** 수정 취소 — 대기열은 그대로 두고 수정 모드와 선택을 비운다. */
+  onCancelEditQueue?: () => void;
+}
+
+function EditingQueueBanner({
+  number,
+  onCancel,
+  disabled,
+}: {
+  number: number;
+  onCancel: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-[13px] text-amber-900">
+      <span className="min-w-0 truncate font-medium">대기 {number}번 게임 수정 중</span>
+      <button
+        type="button"
+        onClick={onCancel}
+        disabled={disabled}
+        className="h-9 shrink-0 px-2 font-medium text-amber-900 underline disabled:opacity-40"
+      >
+        수정 취소
+      </button>
+    </div>
+  );
 }
 
 function getSkillLevelColor(level?: string): string {
@@ -105,6 +133,8 @@ export default function CustomTeamPicker({
   boundedOnDesktop = false,
   isSubmitting = false,
   queuedPlayerIds,
+  editingQueueNumber = null,
+  onCancelEditQueue,
 }: CustomTeamPickerProps) {
   const now = useTicker();
   const isMobile = useIsMobile();
@@ -288,6 +318,11 @@ export default function CustomTeamPicker({
 
     return (
       <div className="flex flex-col">
+        {editingQueueNumber !== null && onCancelEditQueue && (
+          <div className="flex flex-col px-4 pt-3">
+            <EditingQueueBanner number={editingQueueNumber} onCancel={onCancelEditQueue} disabled={isSubmitting} />
+          </div>
+        )}
         <div className="flex flex-col gap-0.5 px-4 pb-2.5 pt-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-bold">선수 4명 고르기</h2>
@@ -393,6 +428,7 @@ export default function CustomTeamPicker({
           pickMode={pickMode}
           randomDisabled={randomDisabled}
           isSubmitting={isSubmitting}
+          isEditingQueue={editingQueueNumber !== null}
           onConfirm={onConfirm}
           onRandomPick={onRandomPick}
           onRecommendPick={onRecommendPick}
@@ -405,6 +441,9 @@ export default function CustomTeamPicker({
 
   return (
     <div className={`flex flex-col gap-3 ${b ? 'md:h-full md:min-h-0' : ''}`}>
+      {editingQueueNumber !== null && onCancelEditQueue && (
+        <EditingQueueBanner number={editingQueueNumber} onCancel={onCancelEditQueue} disabled={isSubmitting} />
+      )}
       {/* 데스크톱 슬롯 바는 패널 맨 위에 둔다. 아래에 sticky로 두면 짧은 화면(잠금 해제 레이아웃)에서 스크롤해야 보였다. */}
       <PickSlotBar
         variant="desktop"
@@ -414,6 +453,7 @@ export default function CustomTeamPicker({
         pickMode={pickMode}
         randomDisabled={randomDisabled}
         isSubmitting={isSubmitting}
+        isEditingQueue={editingQueueNumber !== null}
         onConfirm={onConfirm}
         onRandomPick={onRandomPick}
         onRecommendPick={onRecommendPick}

@@ -1486,3 +1486,133 @@ test.describe('팀 뽑기: 같이 친 이력 확인과 추천 채우기', () => 
     }
   });
 });
+
+test.describe('대기열 항목 선수 바꾸기', () => {
+  const NAMES = ['Ann', 'Bob', 'Cat', 'Dan', 'Eve', 'Fay', 'Gus', 'Hal', 'Ivy'];
+  const cardOf = (page: Page, testInfo: TestInfo, name: string) =>
+    isMobile(testInfo)
+      ? page.locator('button[aria-pressed]:visible').filter({ has: page.getByText(name, { exact: true }) })
+      : pickerScope(page, testInfo)
+          .locator('button:has(svg.lucide-trophy):visible')
+          .filter({ has: page.getByText(name, { exact: true }) });
+  const bar = (page: Page) => page.getByRole('region', { name: '팀 뽑기 작업' }).filter({ visible: true });
+  const banner = (page: Page, n: number) => page.getByText(`대기 ${n}번 게임 수정 중`);
+
+  /** 직접 4명을 골라 대기열에 넣는다. */
+  async function queueGame(page: Page, testInfo: TestInfo, names: string[], nth = 1) {
+    await gotoTab(page, testInfo, '팀뽑기');
+    for (const n of names) await cardOf(page, testInfo, n).click();
+    await expect(bar(page).getByText('4/4명 골랐어요')).toBeVisible();
+    await bar(page).getByRole('button', { name: '대기열에 넣기' }).click();
+    await expect(page.getByText(`대기열 ${nth}번째로 추가했어요`)).toBeVisible();
+  }
+
+  /** n번째(0부터) 대기 게임의 [선수 바꾸기]. 모바일은 ⋯ 메뉴 안에 있다. */
+  async function startEdit(page: Page, testInfo: TestInfo, index: number) {
+    await gotoTab(page, testInfo, '대기');
+    const item = page.getByTestId('queue-item').nth(index);
+    if (isMobile(testInfo)) {
+      await item.getByRole('button', { name: '대기 게임 메뉴' }).click();
+      await page.getByRole('menuitem', { name: '선수 바꾸기' }).click();
+    } else {
+      await item.getByRole('button', { name: '선수 바꾸기' }).click();
+    }
+  }
+
+  test('4명이 미리 선택돼 열리고, Dan을 Eve로 바꾸면 같은 항목에서 선수만 바뀐다', async ({ page }, testInfo) => {
+    await registerPlayers(page, NAMES);
+    await queueGame(page, testInfo, ['Ann', 'Bob', 'Cat', 'Dan']);
+    await gotoTab(page, testInfo, '대기');
+    // 전제: 대기 1게임, Dan이 있고 Eve는 없다
+    await expect(page.getByTestId('queue-item')).toHaveCount(1);
+    await expect(page.getByTestId('queue-item').first().getByText('Dan', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('queue-item').first().getByText('Eve', { exact: true })).toHaveCount(0);
+
+    await startEdit(page, testInfo, 0);
+    await expect(banner(page, 1)).toBeVisible();
+    await expect(bar(page).getByText('4/4명 골랐어요')).toBeVisible();
+    for (const n of ['Ann', 'Bob', 'Cat', 'Dan']) await expect(bar(page).getByText(n, { exact: true })).toBeVisible();
+    await expect(bar(page).getByRole('button', { name: '대기열 수정' })).toBeEnabled();
+    await expect(bar(page).getByRole('button', { name: '대기열에 넣기' })).toHaveCount(0);
+
+    // 목록을 열어 Dan을 빼고 Eve를 넣는다 — 대기 중이던 Dan도 후보로 보인다
+    await bar(page).getByRole('button', { name: '선수 바꾸기' }).click();
+    await cardOf(page, testInfo, 'Dan').click();
+    await expect(bar(page).getByText('3/4명 골랐어요')).toBeVisible();
+    await cardOf(page, testInfo, 'Eve').click();
+    await expect(bar(page).getByText('4/4명 골랐어요')).toBeVisible();
+    await bar(page).getByRole('button', { name: '대기열 수정' }).click();
+
+    await expect(page.getByText('대기 1번 게임의 선수를 바꿨어요')).toBeVisible();
+    await expect(banner(page, 1)).toHaveCount(0);
+    await gotoTab(page, testInfo, '대기');
+    const items = page.getByTestId('queue-item');
+    await expect(items).toHaveCount(1);
+    await expect(items.first().getByText('Eve', { exact: true })).toBeVisible();
+    await expect(items.first().getByText('Dan', { exact: true })).toHaveCount(0);
+
+    // Dan은 다시 쉬는 선수로 고를 수 있고, Eve는 대기 중이라 목록에 없다
+    await gotoTab(page, testInfo, '팀뽑기');
+    await expect(bar(page).getByText('0/4명 골랐어요')).toBeVisible();
+    await expect(bar(page).getByRole('button', { name: '대기열에 넣기' })).toBeVisible();
+    await expect(cardOf(page, testInfo, 'Dan')).toBeVisible();
+    await expect(cardOf(page, testInfo, 'Eve')).toHaveCount(0);
+  });
+
+  test('첫 번째 항목을 수정해도 첫 번째 자리를 지킨다', async ({ page }, testInfo) => {
+    await registerPlayers(page, NAMES);
+    await queueGame(page, testInfo, ['Ann', 'Bob', 'Cat', 'Dan']);
+    await queueGame(page, testInfo, ['Eve', 'Fay', 'Gus', 'Hal'], 2);
+    await gotoTab(page, testInfo, '대기');
+    const items = page.getByTestId('queue-item');
+    // 전제: 2게임, 순서는 Ann팀 → Eve팀
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(0).getByText('Ann', { exact: true })).toBeVisible();
+    await expect(items.nth(1).getByText('Eve', { exact: true })).toBeVisible();
+
+    await startEdit(page, testInfo, 0);
+    await expect(banner(page, 1)).toBeVisible();
+    await bar(page).getByRole('button', { name: '선수 바꾸기' }).click();
+    await cardOf(page, testInfo, 'Dan').click();
+    await cardOf(page, testInfo, 'Ivy').click();
+    await expect(bar(page).getByText('4/4명 골랐어요')).toBeVisible();
+    await bar(page).getByRole('button', { name: '대기열 수정' }).click();
+    await expect(page.getByText('대기 1번 게임의 선수를 바꿨어요')).toBeVisible();
+    await gotoTab(page, testInfo, '대기');
+    // 수정한 항목이 그대로 첫 번째이고, 두 번째는 Eve팀 그대로
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(0).getByText('Ann', { exact: true })).toBeVisible();
+    await expect(items.nth(0).getByText('Ivy', { exact: true })).toBeVisible();
+    await expect(items.nth(0).getByText('Dan', { exact: true })).toHaveCount(0);
+    await expect(items.nth(1).getByText('Eve', { exact: true })).toBeVisible();
+    await expect(items.nth(1).getByText('Ivy', { exact: true })).toHaveCount(0);
+  });
+
+  test('다른 대기 게임의 선수는 후보에 없고, 수정 취소는 대기열을 그대로 둔다', async ({ page }, testInfo) => {
+    await registerPlayers(page, NAMES);
+    await queueGame(page, testInfo, ['Ann', 'Bob', 'Cat', 'Dan']);
+    await queueGame(page, testInfo, ['Eve', 'Fay', 'Gus', 'Hal'], 2);
+    await startEdit(page, testInfo, 0);
+    await expect(banner(page, 1)).toBeVisible();
+    await expect(bar(page).getByRole('button', { name: '대기열 수정' })).toBeVisible();
+
+    // 수정 중에도 다른 항목(Eve팀)은 후보가 아니다
+    await bar(page).getByRole('button', { name: '선수 바꾸기' }).click();
+    await expect(cardOf(page, testInfo, 'Dan')).toBeVisible();
+    await expect(cardOf(page, testInfo, 'Eve')).toHaveCount(0);
+    await cardOf(page, testInfo, 'Dan').click();
+    await expect(bar(page).getByText('3/4명 골랐어요')).toBeVisible();
+
+    await page.getByRole('button', { name: '수정 취소' }).filter({ visible: true }).click();
+    await expect(banner(page, 1)).toHaveCount(0);
+    await expect(bar(page).getByText('0/4명 골랐어요')).toBeVisible();
+    await expect(bar(page).getByRole('button', { name: '대기열에 넣기' })).toBeVisible();
+    await expect(bar(page).getByRole('button', { name: '대기열 수정' })).toHaveCount(0);
+
+    await gotoTab(page, testInfo, '대기');
+    const items = page.getByTestId('queue-item');
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(0).getByText('Dan', { exact: true })).toBeVisible();
+    await expect(items.nth(1).getByText('Eve', { exact: true })).toBeVisible();
+  });
+});
