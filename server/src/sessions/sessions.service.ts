@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 export type SessionRole = 'creator' | 'organizer' | 'participant';
@@ -42,5 +42,51 @@ export class SessionsService {
         role,
       };
     });
+  }
+
+  /**
+   * 내 참가를 취소한다. 삭제는 반드시 userId 조건 안에서만 한다(RLS의 "본인 행만 삭제"를 대신한다).
+   */
+  async leave(userId: string, sessionId: string): Promise<void> {
+    const session = await this.prisma.badminton_sessions.findUnique({
+      where: { id: sessionId },
+      select: { creator_id: true, status: true },
+    });
+    if (!session) throw new HttpException({ error: 'Session not found' }, 404);
+    if (session.creator_id === userId) {
+      throw new HttpException({ error: 'Creator cannot leave the session' }, 400);
+    }
+    if (session.status === 'completed') {
+      throw new HttpException({ error: 'Cannot leave a completed session' }, 400);
+    }
+
+    const participant = await this.prisma.session_participants.findUnique({
+      where: { session_id_user_id: { session_id: sessionId, user_id: userId } },
+      select: { id: true },
+    });
+    if (!participant) {
+      throw new HttpException({ error: 'You are not a participant of this session' }, 400);
+    }
+
+    // 게임 중이거나 대기열에 있는 참가자가 빠지면 그 게임에 "알 수 없음" 선수가 남는다.
+    // 저장된 player_status는 동시 조작으로 어긋날 수 있어 실제 게임(board_games) 기준으로 판단한다.
+    const activeGame = await this.prisma.board_games.findFirst({
+      where: {
+        session_id: sessionId,
+        status: { in: ['queued', 'playing'] },
+        player_ids: { has: participant.id },
+      },
+      select: { id: true },
+    });
+    if (activeGame) {
+      throw new HttpException({ error: 'Cannot leave while playing or queued', code: 'IN_GAME' }, 400);
+    }
+
+    // 참가 행만 지워지고 운영진 자격이 남으면 "유령 운영진"이 되므로 둘을 한 트랜잭션으로 지운다.
+    const mine = { session_id: sessionId, user_id: userId };
+    await this.prisma.$transaction([
+      this.prisma.session_organizers.deleteMany({ where: mine }),
+      this.prisma.session_participants.deleteMany({ where: mine }),
+    ]);
   }
 }
