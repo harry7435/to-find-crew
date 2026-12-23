@@ -106,8 +106,10 @@ export function fillRecommendedTeam(
         score += t * t * 10 + (history.lastTogether(members[i].id, members[j].id) ? 100 : 0);
       }
     }
+    // 대기 순위 한 칸(12) > 같은 게임 1번(10): 한 번 겹친 정도로는 대기 순서를 건너뛰지 않고,
+    // 여러 번 겹치거나(2번 = 40) 직전 게임을 같이 쳤을 때(100)만 덜 기다린 사람으로 바꾼다.
     members.forEach((m) => {
-      score += (rank.get(m.id) ?? 0) * 3;
+      score += (rank.get(m.id) ?? 0) * 12;
     });
     return score;
   };
