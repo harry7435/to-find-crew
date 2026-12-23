@@ -15,7 +15,6 @@ interface TeamCourtBoxProps {
   size?: BoxSize;
   interactive?: boolean;
   onChange?: (next: FourPlayers) => void;
-  showPartnerCounts?: boolean;
   games?: GameRecord[];
 }
 
@@ -47,10 +46,6 @@ function getGenderColor(gender?: 'male' | 'female'): string {
   if (gender === 'male') return 'text-blue-600';
   if (gender === 'female') return 'text-pink-600';
   return 'text-gray-400';
-}
-
-function getPartnerCount(a: Player, b: Player, games: GameRecord[]): number {
-  return games.filter((g) => g.players.includes(a.id) && g.players.includes(b.id)).length;
 }
 
 function getGameCount(player: Player, games: GameRecord[]): number {
@@ -143,7 +138,6 @@ export default function TeamCourtBox({
   size = 'compact',
   interactive = false,
   onChange,
-  showPartnerCounts = false,
   games = [],
 }: TeamCourtBoxProps) {
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
@@ -164,7 +158,6 @@ export default function TeamCourtBox({
     setSelectedIndex(null);
   };
 
-  const partnerLabel = (count: number) => (count === 0 ? '처음 짝' : `같이 ${count}번`);
   const isHero = size === 'hero';
   const padding = isHero ? 'p-3' : size === 'full' ? 'p-2' : 'p-1.5';
 
@@ -184,11 +177,6 @@ export default function TeamCourtBox({
           />
         ))}
       </div>
-      {showPartnerCounts && (
-        <p className={`text-center text-gray-500 ${isHero ? 'text-xs mt-2' : 'text-[10px] mt-1'}`}>
-          {partnerLabel(getPartnerCount(players[indices[0]], players[indices[1]], games))}
-        </p>
-      )}
     </div>
   );
 

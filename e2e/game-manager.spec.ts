@@ -1324,3 +1324,165 @@ test('게임중 코트의 [대기열로 되돌리기]: 같은 4명이 원래 자
   await expect(page.getByText(/^게임중\s*0명?$/)).toBeVisible();
   await expect(page.getByText(/^대기열\s*8명?$/)).toBeVisible();
 });
+
+test.describe('팀 뽑기: 같이 친 이력 확인과 추천 채우기', () => {
+  const cardOf = (page: Page, testInfo: TestInfo, name: string) =>
+    isMobile(testInfo)
+      ? page.locator('button[aria-pressed]:visible').filter({ has: page.getByText(name, { exact: true }) })
+      : pickerScope(page, testInfo)
+          .locator('button:has(svg.lucide-trophy):visible')
+          .filter({ has: page.getByText(name, { exact: true }) });
+  const bar = (page: Page) => page.getByRole('region', { name: '팀 뽑기 작업' });
+  const panel = (page: Page) => page.getByRole('region', { name: '뽑기 확인' });
+
+  async function pickByName(page: Page, testInfo: TestInfo, names: string[]) {
+    for (const n of names) await cardOf(page, testInfo, n).click();
+    await expect(bar(page).getByText('4/4명 골랐어요')).toBeVisible();
+  }
+
+  /** 4명을 직접 골라 코트 1에 올렸다가 바로 끝낸다(코트는 이미 1개 있어야 한다). */
+  async function playAndEnd(page: Page, testInfo: TestInfo, names: string[]) {
+    await gotoTab(page, testInfo, '팀뽑기');
+    await pickByName(page, testInfo, names);
+    await page.getByRole('button', { name: '대기열에 넣기' }).filter({ visible: true }).last().click();
+    await gotoTab(page, testInfo, '대기');
+    await page
+      .getByRole('button', { name: /코트 1/ })
+      .filter({ visible: true })
+      .first()
+      .click();
+    await expect(page.getByText('코트 1에서 게임을 시작했어요').last()).toBeVisible();
+    await gotoTab(page, testInfo, '코트');
+    await page.getByRole('button', { name: '게임 종료' }).filter({ visible: true }).first().click();
+    await page.getByRole('button', { name: '종료', exact: true }).click();
+    await expect(page.getByRole('button', { name: '게임 종료' }).filter({ visible: true })).toHaveCount(0);
+    await gotoTab(page, testInfo, '팀뽑기');
+  }
+
+  async function setupCourt(page: Page, testInfo: TestInfo) {
+    await gotoTab(page, testInfo, '코트');
+    await addCourt(page);
+  }
+
+  test('추천으로 채우기는 4명을 채우고, 그 버튼만 다시 뽑기로 바뀐다', async ({ page }, testInfo) => {
+    await registerPlayers(page, ['Ann', 'Bob', 'Cat', 'Dan', 'Eve', 'Fay']);
+    await gotoTab(page, testInfo, '팀뽑기');
+    await expect(bar(page).getByText('0/4명 골랐어요')).toBeVisible();
+    await expect(bar(page).getByRole('button', { name: '다시 뽑기' })).toHaveCount(0);
+    await bar(page).getByRole('button', { name: '추천으로 채우기' }).click();
+    await expect(bar(page).getByText('4/4명 골랐어요')).toBeVisible();
+    await expect(bar(page).getByRole('button', { name: '다시 뽑기' })).toHaveCount(1);
+    await expect(bar(page).getByRole('button', { name: '랜덤으로 채우기' })).toBeVisible();
+    await expect(bar(page).getByRole('button', { name: '추천으로 채우기' })).toHaveCount(0);
+    // 같은 고정 인원(없음)으로 랜덤을 눌러도 채워지고, 이번엔 랜덤 쪽이 다시 뽑기가 된다
+    await bar(page).getByRole('button', { name: '랜덤으로 채우기' }).click();
+    await expect(bar(page).getByRole('button', { name: '추천으로 채우기' })).toBeVisible();
+    await expect(bar(page).getByRole('button', { name: '다시 뽑기' })).toHaveCount(1);
+    await expect(bar(page).getByRole('button', { name: '랜덤으로 채우기' })).toHaveCount(0);
+    if (isMobile(testInfo)) {
+      // 세 버튼이 한 줄에 들어가고 48px 이상이며 글자가 잘리지 않는다
+      await expect(bar(page)).toBeInViewport({ ratio: 1 });
+      expect(await noHorizontalScroll(page)).toBe(true);
+      for (const name of ['다시 뽑기', '추천으로 채우기', '대기열에 넣기']) {
+        const box = (await bar(page).getByRole('button', { name }).boundingBox())!;
+        expect(box.height).toBeGreaterThanOrEqual(44);
+      }
+      for (const b of await bar(page).getByRole('button').all()) {
+        expect(await b.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      }
+    }
+  });
+
+  test('같은 4명을 다시 뽑으면 확인 패널이 직전 게임 같이를 알려준다', async ({ page }, testInfo) => {
+    await registerPlayers(page, ['Ann', 'Bob', 'Cat', 'Dan', 'Eve', 'Fay']);
+    await setupCourt(page, testInfo);
+    // 게임 전: 처음이라 경고가 없다
+    await gotoTab(page, testInfo, '팀뽑기');
+    await pickByName(page, testInfo, ['Ann', 'Bob', 'Cat', 'Dan']);
+    await expect(panel(page)).toBeVisible();
+    await expect(panel(page).getByText('처음', { exact: true })).toHaveCount(6);
+    await expect(panel(page).getByText('직전 게임 같이')).toHaveCount(0);
+    await bar(page).getByRole('button', { name: '비우기' }).click();
+
+    await playAndEnd(page, testInfo, ['Ann', 'Bob', 'Cat', 'Dan']);
+    await pickByName(page, testInfo, ['Ann', 'Bob', 'Cat', 'Dan']);
+    await expect(panel(page).getByText('직전 게임 같이')).toHaveCount(6);
+    await expect(panel(page).getByText('같은 게임 1번')).toHaveCount(6);
+    await expect(panel(page).getByText('짝 ', { exact: false }).first()).toBeVisible();
+    // 방금 끝낸 4명의 대기는 리셋됐으니 쉬던 Eve, Fay가 더 오래 기다렸다
+    await expect(panel(page).getByText(/더 오래 기다린 선수가 있어요/)).toContainText('Eve');
+    await expect(panel(page).getByText(/더 오래 기다린 선수가 있어요/)).toContainText('Fay');
+  });
+
+  test('코트에서 진행 중인 게임은 한 번만 센다', async ({ page }, testInfo) => {
+    await registerPlayers(page, ['Ann', 'Bob', 'Cat', 'Dan', 'Eve', 'Fay']);
+    await setupCourt(page, testInfo);
+    await gotoTab(page, testInfo, '팀뽑기');
+    await pickByName(page, testInfo, ['Ann', 'Bob', 'Cat', 'Dan']);
+    await page.getByRole('button', { name: '대기열에 넣기' }).filter({ visible: true }).last().click();
+    await gotoTab(page, testInfo, '대기');
+    await page
+      .getByRole('button', { name: /코트 1/ })
+      .filter({ visible: true })
+      .first()
+      .click();
+    await expect(page.getByText('코트 1에서 게임을 시작했어요').last()).toBeVisible();
+
+    // 게임을 끝내지 않고, 게임중 선수를 포함해 같은 4명을 다시 고른다
+    await gotoTab(page, testInfo, '팀뽑기');
+    if (isMobile(testInfo)) await page.getByRole('switch', { name: '게임중 포함' }).click();
+    else await pickerScope(page, testInfo).getByLabel('게임중인 선수 포함').check();
+    await pickByName(page, testInfo, ['Ann', 'Bob', 'Cat', 'Dan']);
+    await expect(panel(page).getByText('직전 게임 같이')).toHaveCount(6);
+    await expect(panel(page).getByText('같은 게임 1번')).toHaveCount(6);
+    await expect(panel(page).getByText('같은 게임 2번')).toHaveCount(0);
+  });
+
+  test('1명을 고르면 후보 행에 고른 선수와의 관계가 보인다', async ({ page }, testInfo) => {
+    await registerPlayers(page, ['Ann', 'Bob', 'Cat', 'Dan', 'Eve', 'Fay', 'Gus']);
+    await setupCourt(page, testInfo);
+    await playAndEnd(page, testInfo, ['Ann', 'Bob', 'Cat', 'Dan']);
+    await playAndEnd(page, testInfo, ['Ann', 'Cat', 'Eve', 'Fay']);
+
+    const first = isMobile(testInfo) ? '처음' : '고른 선수와 처음';
+    // 전제: 아무도 고르지 않았으면 어느 행에도 표시가 없다
+    for (const n of ['Bob', 'Gus']) {
+      await expect(cardOf(page, testInfo, n).getByText(first, { exact: true })).toHaveCount(0);
+      await expect(cardOf(page, testInfo, n).getByText(/같이 \d번|직전 같이/)).toHaveCount(0);
+    }
+    await cardOf(page, testInfo, 'Ann').click();
+    // Gus는 아무와도 안 쳤다
+    await expect(cardOf(page, testInfo, 'Gus').getByText(first, { exact: true })).toBeVisible();
+    // Bob은 Ann과 1번 쳤지만 Ann의 직전 게임은 아니다
+    await expect(cardOf(page, testInfo, 'Bob').getByText('같이 1번', { exact: true })).toBeVisible();
+    // Cat·Eve·Fay는 Ann과 직전 게임에 같이 있었다
+    for (const n of ['Cat', 'Eve', 'Fay'])
+      await expect(cardOf(page, testInfo, n).getByText('직전 같이', { exact: true })).toBeVisible();
+    // 고른 본인 행에는 표시가 없다
+    await expect(cardOf(page, testInfo, 'Ann').getByText(/같이|처음/)).toHaveCount(0);
+  });
+
+  test('추천은 오래 기다린 선수를 먼저 채운다', async ({ page }, testInfo) => {
+    const NAMES = ['Ann', 'Bob', 'Cat', 'Dan', 'Eve', 'Fay', 'Gus', 'Hal'];
+    await registerPlayers(page, NAMES);
+    await setupCourt(page, testInfo);
+    // Ann~Dan이 한 게임을 치고 끝나면 대기가 리셋돼, Eve~Hal이 더 오래 기다린 상태가 된다
+    await playAndEnd(page, testInfo, ['Ann', 'Bob', 'Cat', 'Dan']);
+    // 전제: 8명 모두 쉬는 선수 목록에 있고 아직 아무도 고르지 않았다
+    await expect(bar(page).getByText('0/4명 골랐어요')).toBeVisible();
+    await expect(
+      pickerScope(page, testInfo).getByRole('group', { name: '쉬는 선수' }).locator('button:visible'),
+    ).toHaveCount(8);
+
+    await bar(page).getByRole('button', { name: '추천으로 채우기' }).click();
+    // 무작위로는 우연히 맞을 확률이 낮도록 여러 번 다시 뽑는다
+    for (let i = 0; i < 5; i++) {
+      await expect(bar(page).getByText('4/4명 골랐어요')).toBeVisible();
+      for (const n of ['Eve', 'Fay', 'Gus', 'Hal']) await expect(bar(page).getByText(n, { exact: true })).toBeVisible();
+      for (const n of ['Ann', 'Bob', 'Cat', 'Dan'])
+        await expect(bar(page).getByText(n, { exact: true })).toHaveCount(0);
+      await expect(panel(page).getByText('오래 기다린 순서대로 골랐어요')).toBeVisible();
+      await bar(page).getByRole('button', { name: '다시 뽑기' }).click();
+    }
+  });
+});
