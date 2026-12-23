@@ -10,6 +10,9 @@ import { useTicker } from '@/hooks/useTicker';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import TeamCourtBox from '@/components/game-manager/TeamCourtBox';
 import PickSlotBar from '@/components/game-manager/PickSlotBar';
+import PickCheckPanel from '@/components/game-manager/PickCheckPanel';
+import type { PairHistory } from '@/utils/pairHistory';
+import { getPickCandidates } from '@/utils/smartTeamPicker';
 
 type SortOption = 'wait' | 'name' | 'game';
 
@@ -22,8 +25,12 @@ interface CustomTeamPickerProps {
   onCancel: () => void;
   /** 랜덤으로 채우기 — 체크한 선수는 고정하고 남은 자리를 채운다. 버튼은 PC 헤더(부모)와 모바일 하단 둘 다에 있다. */
   onRandomPick: () => void;
-  isRandomResult: boolean;
+  /** 추천으로 채우기 */
+  onRecommendPick: () => void;
+  pickMode: 'random' | 'recommend' | null;
   randomDisabled: boolean;
+  /** 같은 게임에 속한 이력(끝난 게임 + 코트 위 게임). 확인 패널과 후보 행 표시에 쓴다. */
+  history: PairHistory;
   /** "게임중인 선수 포함" 체크 상태. 랜덤 후보도 같은 기준을 써야 해서 부모가 소유한다. */
   includePlaying: boolean;
   onIncludePlayingChange: (value: boolean) => void;
@@ -86,8 +93,10 @@ export default function CustomTeamPicker({
   onConfirm,
   onCancel,
   onRandomPick,
-  isRandomResult,
+  onRecommendPick,
+  pickMode,
   randomDisabled,
+  history,
   includePlaying,
   onIncludePlayingChange,
   onOpenAttendancePicker,
@@ -122,6 +131,17 @@ export default function CustomTeamPicker({
     ? sortPlayers(players.filter((p) => p.status === 'playing' && !queuedPlayerIds.has(p.id)))
     : [];
 
+  const pickCandidates = getPickCandidates(players, includePlaying, queuedPlayerIds);
+
+  /** 1~3명을 골랐을 때, 이미 고른 선수들과 이 후보의 관계. 고른 선수가 없거나 이미 고른 본인이면 null. */
+  const getRelation = (player: Player): { kind: 'last' | 'first' | 'count'; count: number } | null => {
+    if (selectedPlayers.length === 0 || selectedPlayers.length >= 4) return null;
+    if (selectedPlayers.some((p) => p.id === player.id)) return null;
+    if (selectedPlayers.some((p) => history.lastTogether(player.id, p.id))) return { kind: 'last', count: 0 };
+    const count = selectedPlayers.reduce((sum, p) => sum + history.together(player.id, p.id), 0);
+    return count === 0 ? { kind: 'first', count } : { kind: 'count', count };
+  };
+
   const handleTogglePlayer = (player: Player) => {
     const isSelected = selectedPlayers.find((p) => p.id === player.id);
     if (isSelected) {
@@ -139,6 +159,7 @@ export default function CustomTeamPicker({
     const canSelect = selectedPlayers.length < 4 || isSelected;
     const waitingLabel = formatWaiting(player.waitingSince, now);
     const genderColor = getGenderColor(player.gender);
+    const relation = getRelation(player);
 
     return (
       <button
@@ -180,6 +201,17 @@ export default function CustomTeamPicker({
             {getGameCount(player.id, games)}게임
           </span>
         </div>
+        {relation && (
+          <span
+            className={`shrink-0 text-xs whitespace-nowrap ${relation.kind === 'last' ? 'font-medium text-red-600' : 'text-gray-500'}`}
+          >
+            {relation.kind === 'last'
+              ? '직전 같이'
+              : relation.kind === 'first'
+                ? '고른 선수와 처음'
+                : `같이 ${relation.count}번`}
+          </span>
+        )}
         {isSelected && <Check className="h-4 w-4 text-blue-600 shrink-0" />}
       </button>
     );
@@ -210,6 +242,7 @@ export default function CustomTeamPicker({
       const isSelected = selectedPlayers.some((p) => p.id === player.id);
       const canSelect = selectedPlayers.length < 4 || isSelected;
       const waitingLabel = formatWaiting(player.waitingSince, now);
+      const relation = getRelation(player);
       const meta = [player.skillLevel, `${getGameCount(player.id, games)}게임`].filter(Boolean).join(' · ');
       return (
         <button
@@ -237,7 +270,16 @@ export default function CustomTeamPicker({
           <span className="shrink-0 text-xs text-gray-500">{meta}</span>
           <span className="flex-1" />
           {player.status === 'playing' && (
-            <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">게임중</span>
+            <span className="shrink-0 rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">
+              게임중
+            </span>
+          )}
+          {relation && (
+            <span
+              className={`shrink-0 text-xs ${relation.kind === 'last' ? 'font-medium text-red-600' : 'text-gray-500'}`}
+            >
+              {relation.kind === 'last' ? '직전 같이' : relation.kind === 'first' ? '처음' : `같이 ${relation.count}번`}
+            </span>
           )}
           {waitingLabel && <span className="shrink-0 text-[13px] text-blue-800">{waitingLabel}</span>}
         </button>
@@ -297,15 +339,15 @@ export default function CustomTeamPicker({
         </div>
 
         {!showList ? (
-          <div className="px-4">
+          <div className="flex flex-col gap-3 px-4">
             <TeamCourtBox
               players={selectedPlayers as [Player, Player, Player, Player]}
               size="hero"
               interactive
               onChange={onSelectedPlayersChange}
-              showPartnerCounts
               games={games}
             />
+            <PickCheckPanel selectedPlayers={selectedPlayers} candidates={pickCandidates} history={history} now={now} />
           </div>
         ) : (
           <div className="border-t border-gray-100">
@@ -348,11 +390,12 @@ export default function CustomTeamPicker({
           selectedPlayers={selectedPlayers}
           isComplete={isComplete}
           isEditingSelection={isEditingSelection}
-          isRandomResult={isRandomResult}
+          pickMode={pickMode}
           randomDisabled={randomDisabled}
           isSubmitting={isSubmitting}
           onConfirm={onConfirm}
           onRandomPick={onRandomPick}
+          onRecommendPick={onRecommendPick}
           onEditSelection={() => onEditingSelectionChange(true)}
           onCancel={onCancel}
         />
@@ -368,27 +411,29 @@ export default function CustomTeamPicker({
         selectedPlayers={selectedPlayers}
         isComplete={isComplete}
         isEditingSelection={isEditingSelection}
-        isRandomResult={isRandomResult}
+        pickMode={pickMode}
         randomDisabled={randomDisabled}
         isSubmitting={isSubmitting}
         onConfirm={onConfirm}
         onRandomPick={onRandomPick}
+        onRecommendPick={onRecommendPick}
         onEditSelection={() => onEditingSelectionChange(true)}
         onCancel={onCancel}
       />
       {!showList ? (
         /* 4명 선택 완료 — 랜덤 뽑기 결과와 동일하게 탭해서 자리를 바꾸는 UI로 전환 */
-        <div className={`flex flex-col items-center gap-2 ${b ? 'md:flex-1 md:min-h-0 md:justify-center' : ''}`}>
-          <div className="w-full max-w-md">
+        <div className={`flex flex-col items-center gap-2 ${b ? 'md:flex-1 md:min-h-0 md:overflow-y-auto' : ''}`}>
+          {/* justify-center + overflow는 넘칠 때 위쪽이 스크롤로도 안 보이게 잘린다. 가운데 정렬은 안쪽 my-auto로 한다 */}
+          <div className={`flex w-full max-w-md flex-col gap-3 ${b ? 'board-fit:my-auto' : ''}`}>
             <TeamCourtBox
               players={selectedPlayers as [Player, Player, Player, Player]}
               size="hero"
               interactive
               onChange={onSelectedPlayersChange}
-              showPartnerCounts
               games={games}
             />
-            <p className="text-center text-sm text-gray-500 mt-1">선수를 탭한 뒤 다른 선수를 탭하면 자리가 바뀝니다</p>
+            <p className="text-center text-sm text-gray-500 -mt-1">선수를 탭한 뒤 다른 선수를 탭하면 자리가 바뀝니다</p>
+            <PickCheckPanel selectedPlayers={selectedPlayers} candidates={pickCandidates} history={history} now={now} />
           </div>
         </div>
       ) : (

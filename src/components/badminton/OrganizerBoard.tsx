@@ -27,6 +27,7 @@ import CustomTeamPicker from '@/components/game-manager/CustomTeamPicker';
 import GameHistory from '@/components/game-manager/GameHistory';
 import CourtManager from '@/components/game-manager/CourtManager';
 import GameQueue from '@/components/game-manager/GameQueue';
+import { buildPairHistory } from '@/utils/pairHistory';
 import { useTeamPickSelection } from '@/hooks/useTeamPickSelection';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { notifyGameStarted } from '@/lib/push';
@@ -156,6 +157,7 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
 
   // 대기 게임에 속한 선수 — 직접 선택에서 중복 대기를 막는다
   const queuedPlayerIds = useMemo(() => new Set(queue.flatMap((q) => q.playerIds)), [queue]);
+  const pairHistory = useMemo(() => buildPairHistory(games, courts), [games, courts]);
   const {
     selectedPlayers,
     setSelectedPlayers,
@@ -163,12 +165,13 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
     setIsEditingSelection: setIsEditingCustomPick,
     includePlaying,
     setIncludePlaying,
-    isRandomResult,
+    pickMode,
     randomDisabled,
     randomPick: handleRandomPick,
+    recommendPick: handleRecommendPick,
     reset: resetPick,
     dropPlayers: dropPickedPlayers,
-  } = useTeamPickSelection(players, queuedPlayerIds);
+  } = useTeamPickSelection(players, queuedPlayerIds, pairHistory);
 
   const playerGameCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -761,7 +764,9 @@ export default function OrganizerBoard({ sessionId, isMoreSheetOpen, onMoreSheet
                 onConfirm={handleConfirmPick}
                 onCancel={resetPick}
                 onRandomPick={handleRandomPick}
-                isRandomResult={isRandomResult}
+                onRecommendPick={handleRecommendPick}
+                pickMode={pickMode}
+                history={pairHistory}
                 randomDisabled={randomDisabled}
                 includePlaying={includePlaying}
                 onIncludePlayingChange={setIncludePlaying}

@@ -7,16 +7,23 @@
   the parent, rather than as child-local state. This is a repeated pattern, not a one-off:
   `selectedPlayers`, `isEditingSelection` (named `isEditingCustomPick` in
   `OrganizerBoard.tsx`/`game-manager/page.tsx`), and `includePlaying` all follow it — the state lives in
-  `useTeamPickSelection` (called by the parent). The action row (슬롯 "선수 1"–"선수 4", 랜덤으로 채우기·다시 뽑기, 대기열에 넣기,
+  `useTeamPickSelection` (called by the parent). The action row (슬롯 "선수 1"–"선수 4", 랜덤으로 채우기·추천으로 채우기·다시 뽑기, 대기열에 넣기,
   선수 바꾸기, 비우기) is one component, `PickSlotBar`, rendered only by `CustomTeamPicker`: `variant="mobile"` is fixed above
   the tab bar, `variant="desktop"` sits at the top of the picker panel (a `sticky bottom-0` bar at the end was below the fold
   on short screens, where the board-fit lock is off and the page scrolls). The parents' headers no longer carry pick buttons. `includePlaying` was lifted because
   the random fill needs the same candidate set the list shows (`getPickCandidates`).
 - **Team pick = one selection, random only fills it.** The 팀 뽑기 tab opens straight on the
   `CustomTeamPicker` list. Checked players (plus eligible pool-`pinned` players) are must-include;
-  랜덤으로 채우기 fills the remaining slots via `fillRandomTeam`. A random result is just a full
+  랜덤으로 채우기 fills the remaining slots via `fillRandomTeam` (pure random, on purpose), and
+  추천으로 채우기 via `fillRecommendedTeam` (longest-waiting first, then fewest shared games / no
+  직전 게임 pair, from `buildPairHistory`). A fill result is just a full
   `selectedPlayers`; `randomFixedIds` remembers who was fixed so 다시 뽑기 rerolls only the other
-  slots, and any change to *who* is selected clears it (a TeamCourtBox position swap does not). An
+  slots, and `pickMode` says which button shows 다시 뽑기. Any change to *who* is selected clears both
+  (a TeamCourtBox position swap does not).
+- **Pair history (`src/utils/pairHistory.ts`) = completed games + games on court, each counted once.**
+  The trial's `useGameManager` writes the `games` record at court assignment, while the realtime
+  board's `games` holds completed games only, so `buildPairHistory` skips a court whose `gameId` is
+  already in `games`. Queued games are left out (queued players are never pick candidates). An
   effect in the hook drops selected players who stop being candidates, so callers only need
   `dropPlayers`/`reset` for immediate feedback, not for correctness.
   Don't "simplify" these back to local `useState` in the child without checking whether a parent call

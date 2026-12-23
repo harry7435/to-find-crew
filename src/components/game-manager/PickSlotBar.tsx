@@ -8,18 +8,19 @@ interface PickSlotBarProps {
   selectedPlayers: Player[];
   isComplete: boolean;
   isEditingSelection: boolean;
-  /** 지금 선택이 랜덤 채우기 결과면 "다시 뽑기"로 바뀐다 */
-  isRandomResult: boolean;
+  /** 지금 선택이 채우기 결과이고 어느 방식이었는지. 그 방식의 버튼이 "다시 뽑기"로 바뀐다 */
+  pickMode: 'random' | 'recommend' | null;
   randomDisabled: boolean;
   isSubmitting?: boolean;
   onConfirm: () => void;
   onRandomPick: () => void;
+  onRecommendPick: () => void;
   onEditSelection: () => void;
   onCancel: () => void;
 }
 
 /**
- * 팀 뽑기 작업 바: 몇 명 골랐는지, 4칸 슬롯, [랜덤으로 채우기/다시 뽑기], [대기열에 넣기].
+ * 팀 뽑기 작업 바: 몇 명 골랐는지, 4칸 슬롯, [랜덤으로 채우기] [추천으로 채우기](해당 방식 결과면 다시 뽑기), [대기열에 넣기].
  * 모바일 하단 바와 PC 패널 하단 바가 같은 구성을 쓰도록 한 곳에 둔다.
  */
 export default function PickSlotBar({
@@ -27,11 +28,12 @@ export default function PickSlotBar({
   selectedPlayers,
   isComplete,
   isEditingSelection,
-  isRandomResult,
+  pickMode,
   randomDisabled,
   isSubmitting = false,
   onConfirm,
   onRandomPick,
+  onRecommendPick,
   onEditSelection,
   onCancel,
 }: PickSlotBarProps) {
@@ -93,25 +95,33 @@ export default function PickSlotBar({
         })}
       </div>
       <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={onRandomPick}
-          disabled={randomDisabled || isSubmitting}
-          className={`flex-1 rounded-xl border border-gray-300 bg-white font-medium hover:bg-gray-50 disabled:opacity-40 ${
-            isMobile ? 'h-12 text-[15px]' : 'h-10 text-sm'
-          }`}
-        >
-          {isRandomResult ? '다시 뽑기' : '랜덤으로 채우기'}
-        </button>
+        {(
+          [
+            ['random', '랜덤으로 채우기', onRandomPick],
+            ['recommend', '추천으로 채우기', onRecommendPick],
+          ] as const
+        ).map(([mode, label, onClick]) => (
+          <button
+            key={mode}
+            type="button"
+            onClick={onClick}
+            disabled={randomDisabled || isSubmitting}
+            className={`min-w-0 flex-1 truncate rounded-xl border border-gray-300 bg-white font-medium hover:bg-gray-50 disabled:opacity-40 ${
+              isMobile ? 'h-12 px-1 text-[13px]' : 'h-10 text-sm'
+            }`}
+          >
+            {pickMode === mode ? '다시 뽑기' : label}
+          </button>
+        ))}
         <button
           type="button"
           onClick={onConfirm}
           disabled={!isComplete || isSubmitting}
-          className={`flex-[1.3] rounded-xl bg-gray-900 font-bold text-white disabled:bg-gray-400 ${
-            isMobile ? 'h-12 text-[15px]' : 'h-10 text-sm'
+          className={`min-w-0 flex-[1.2] truncate rounded-xl bg-gray-900 font-bold text-white disabled:bg-gray-400 ${
+            isMobile ? 'h-12 px-1 text-sm' : 'h-10 text-sm'
           }`}
         >
-          {isSubmitting ? '대기열에 넣는 중…' : '대기열에 넣기'}
+          {isSubmitting ? (isMobile ? '넣는 중…' : '대기열에 넣는 중…') : '대기열에 넣기'}
         </button>
       </div>
     </div>
