@@ -317,6 +317,35 @@ export function useGameManager() {
     [queue, courts],
   );
 
+  // 대기 게임의 선수만 제자리에서 바꾼다(항목 위치·queuedAt 유지). 같은 4명의 자리 재배치도 허용.
+  // 다른 대기 게임에 있는 선수가 끼면 거부한다. waitingSince는 건드리지 않는다.
+  const updateQueueItemPlayers = useCallback(
+    (queueItemId: string, playerIds: [string, string, string, string], baseIds: string[]): boolean => {
+      const item = queue.find((q) => q.id === queueItemId);
+      if (!item) return false;
+      // 수정을 시작한 뒤 항목이 바뀌었으면 거부한다(실시간 훅과 같은 규칙)
+      if (item.playerIds.length !== baseIds.length || item.playerIds.some((id, i) => id !== baseIds[i])) return false;
+      const othersQueued = new Set(queue.filter((q) => q.id !== queueItemId).flatMap((q) => q.playerIds));
+      if (playerIds.some((id) => othersQueued.has(id))) return false;
+      const playingIds = new Set(courts.flatMap((c) => c.playerIds ?? []));
+      const added = playerIds.filter((id) => !item.playerIds.includes(id));
+      const removed = item.playerIds.filter((id) => !playerIds.includes(id));
+      setQueue((prev) => prev.map((q) => (q.id === queueItemId ? { ...q, playerIds } : q)));
+      setPlayers((prev) =>
+        prev.map((p) => {
+          if (added.includes(p.id)) {
+            if (playingIds.has(p.id)) return { ...p, pinned: false };
+            return { ...p, status: 'queued' as const, pinned: false };
+          }
+          if (removed.includes(p.id) && !playingIds.has(p.id)) return { ...p, status: 'active' as const };
+          return p;
+        }),
+      );
+      return true;
+    },
+    [queue, courts],
+  );
+
   // 이웃과 배열 위치만 맞바꾼다. 로컬 큐는 배열 순서가 곧 순서라 queuedAt은 건드리지 않는다.
   const moveQueueItem = useCallback((queueItemId: string, direction: 'up' | 'down') => {
     setQueue((prev) => {
@@ -531,6 +560,7 @@ export function useGameManager() {
     renameCourt,
     enqueueGame,
     removeFromQueue,
+    updateQueueItemPlayers,
     moveQueueItem,
     assignQueueToCourt,
     endCourtGame,

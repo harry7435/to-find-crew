@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { QueueItem, Court, Player } from '@/hooks/useGameManager';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Clock, X, ChevronUp, ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-react';
+import { Clock, X, ChevronUp, ChevronDown, ChevronRight, MoreHorizontal, Pencil } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,6 +25,8 @@ interface GameQueueProps {
   players: Player[];
   onAssignCourt: (queueItemId: string, courtId: string) => void;
   onRemove: (queueItemId: string) => void;
+  /** 선수 바꾸기. 주면(주최자만) 항목 메뉴에 "선수 바꾸기"를 단다. 팀 뽑기를 이 항목의 4명으로 열어 준다. */
+  onEditPlayers?: (queueItemId: string) => void;
   /** 순서 변경. 주면 항목마다 위/아래 이동 버튼을 보여준다. */
   onMove?: (queueItemId: string, direction: 'up' | 'down') => void;
   /** 순서 변경 요청이 진행 중인 항목 id. 있는 동안 모든 이동 버튼을 잠근다. */
@@ -48,6 +50,7 @@ export default function GameQueue({
   players,
   onAssignCourt,
   onRemove,
+  onEditPlayers,
   onMove,
   moving = null,
   assigning = null,
@@ -180,6 +183,12 @@ export default function GameQueue({
                         </button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
+                        {onEditPlayers && (
+                          <DropdownMenuItem onSelect={() => onEditPlayers(item.id)} className="h-11">
+                            <Pencil className="h-4 w-4" />
+                            선수 바꾸기
+                          </DropdownMenuItem>
+                        )}
                         <DropdownMenuItem
                           onSelect={() => onRemove(item.id)}
                           className="h-11 text-red-600 focus:text-red-700"
@@ -262,6 +271,7 @@ export default function GameQueue({
             return (
               <motion.div
                 key={item.id}
+                data-testid="queue-item"
                 layout
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -320,6 +330,19 @@ export default function GameQueue({
                           <ChevronDown className="h-4 w-4" />
                         </Button>
                       </>
+                    )}
+                    {onEditPlayers && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => onEditPlayers(item.id)}
+                        disabled={isItemAssigning}
+                        className="h-7 w-7 p-0 text-gray-400 hover:text-purple-600"
+                        aria-label="선수 바꾸기"
+                        title="선수 바꾸기"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
                     )}
                     <Button
                       variant="ghost"

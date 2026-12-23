@@ -12,6 +12,8 @@ interface PickSlotBarProps {
   pickMode: 'random' | 'recommend' | null;
   randomDisabled: boolean;
   isSubmitting?: boolean;
+  /** 대기 게임을 수정하는 중이면 확정 버튼이 "대기열 수정"이 된다. */
+  isEditingQueue?: boolean;
   onConfirm: () => void;
   onRandomPick: () => void;
   onRecommendPick: () => void;
@@ -31,6 +33,7 @@ export default function PickSlotBar({
   pickMode,
   randomDisabled,
   isSubmitting = false,
+  isEditingQueue = false,
   onConfirm,
   onRandomPick,
   onRecommendPick,
@@ -121,7 +124,17 @@ export default function PickSlotBar({
             isMobile ? 'h-12 px-1 text-sm' : 'h-10 text-sm'
           }`}
         >
-          {isSubmitting ? (isMobile ? '넣는 중…' : '대기열에 넣는 중…') : '대기열에 넣기'}
+          {isEditingQueue
+            ? isSubmitting
+              ? isMobile
+                ? '수정 중…'
+                : '대기열 수정 중…'
+              : '대기열 수정'
+            : isSubmitting
+              ? isMobile
+                ? '넣는 중…'
+                : '대기열에 넣는 중…'
+              : '대기열에 넣기'}
         </button>
       </div>
     </div>

@@ -617,6 +617,66 @@ export function useBoardRealtime(sessionId: string) {
     [sessionId, loadSnapshot, fail],
   );
 
+  // 대기 게임의 선수만 제자리에서 바꾼다(queued_at은 그대로라 대기 순서가 유지된다).
+  // 순서: 게임 행 UPDATE 먼저 → 선수 상태. buildSnapshot이 playing/queued를 board_games에서 파생하므로
+  // 행이 먼저 바뀌면 이후 상태 쓰기가 실패해도 화면은 맞다(저장된 player_status는 쓰기 쪽 힌트일 뿐).
+  // 그래서 상태 쓰기가 실패해도 행을 되돌리지 않는다 — 되돌리면 오히려 두 번째 실패 가능성만 늘고,
+  // 같은 버튼을 다시 누르면 added/removed가 다시 계산돼 상태가 맞춰진다.
+  const updateQueueItemPlayers = useCallback(
+    async (
+      queueItemId: string,
+      playerIds: [string, string, string, string],
+      /** 수정을 시작할 때 이 항목의 player_ids. 그사이 다른 운영진이 바꿨으면 덮어쓰지 않고 거부한다. */
+      baseIds: string[],
+    ): Promise<boolean> => {
+      const { busy, error: busyError } = await fetchBusyPlayers(sessionId, playerIds, queueItemId);
+      if (busyError || !busy) return fail('대기열 수정에 실패했습니다', busyError);
+      // 이 항목을 뺀 다른 대기 게임에 이미 있는 선수가 끼면 거부한다(정상 흐름이라 Sentry 보고 없음)
+      if (playerIds.some((id) => busy.queued.has(id))) return fail('이미 대기열에 있는 선수가 있습니다');
+      const { data: current, error: findError } = await supabase
+        .from('board_games')
+        .select('player_ids')
+        .eq('id', queueItemId)
+        .eq('status', 'queued')
+        .maybeSingle();
+      if (findError) return fail('대기열 수정에 실패했습니다', findError);
+      if (!current) return fail('이미 처리된 대기열입니다');
+      const oldIds = current.player_ids as string[];
+      // 배열 컬럼은 PostgREST .eq로 비교하지 않고 읽은 값을 순서까지 포함해 직접 비교한다
+      if (oldIds.length !== baseIds.length || oldIds.some((id, i) => id !== baseIds[i])) {
+        return fail('다른 운영진이 먼저 이 대기 게임을 바꿨어요. 다시 열어 수정해주세요');
+      }
+      const added = playerIds.filter((id) => !oldIds.includes(id));
+      const removed = oldIds.filter((id) => !playerIds.includes(id));
+
+      const { data: updated, error } = await supabase
+        .from('board_games')
+        .update({ player_ids: playerIds })
+        .eq('id', queueItemId)
+        .eq('status', 'queued')
+        .select('id');
+      if (error) return fail('대기열 수정에 실패했습니다', error);
+      if (!updated || updated.length === 0) return fail('이미 처리된 대기열입니다');
+
+      // enqueueGame과 같이 waiting_since는 건드리지 않는다(대기열 출입은 기존 대기의 연속).
+      // 게임중 선수는 playing을 유지하고 pinned만 푼다.
+      const addedIdle = added.filter((id) => !busy.playing.has(id));
+      const addedPlaying = added.filter((id) => busy.playing.has(id));
+      // 빠진 선수 중 게임중인 사람은 playing 그대로 둔다(removeFromQueue와 동일)
+      const removedIdle = removed.filter((id) => !busy.playing.has(id));
+      // 행 UPDATE가 성공했으면 수정은 끝난 것이다. 표시 상태(buildSnapshot의 deriveStatus)와 중복 대기 판정
+      // (fetchBusyPlayers)이 모두 board_games 기준이라, 아래 저장 상태가 어긋나도 화면과 동작은 맞다.
+      // 실패는 updatePlayerStates가 Sentry로 보고하므로 여기서 실패로 돌려 다시 수정하게 하지 않는다
+      // (다시 수정해도 added/removed가 비어 아무것도 다시 쓰지 않는다).
+      await updatePlayerStates(addedIdle, { player_status: 'queued', pinned: false });
+      await updatePlayerStates(addedPlaying, { pinned: false });
+      await updatePlayerStates(removedIdle, { player_status: 'active' });
+      await loadSnapshot();
+      return true;
+    },
+    [sessionId, loadSnapshot, fail],
+  );
+
   const removeFromQueue = useCallback(
     async (queueItemId: string): Promise<boolean> => {
       const { data: item, error: findError } = await supabase
@@ -972,6 +1032,7 @@ export function useBoardRealtime(sessionId: string) {
     renameCourt,
     enqueueGame,
     removeFromQueue,
+    updateQueueItemPlayers,
     moveQueueItem,
     assignQueueToCourt,
     endCourtGame,
