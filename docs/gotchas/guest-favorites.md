@@ -31,3 +31,8 @@
 - **Don't "upgrade" this to a server-backed table without checking with the user first** — doing so
   would require a way to identify a guest without login (e.g. a persisted device ID), which is a
   bigger design question than this feature was meant to solve.
+- **Not the same list as `session_last_viewed`.** `src/utils/sessionViews.ts` keeps a separate
+  localStorage map (session id → last time `/badminton/[id]` was opened on this device, every role,
+  capped at 200) used only to sort '내 모임' (home and `/badminton/my-sessions`) by recent view;
+  never-viewed sessions follow by `session_date`. It doesn't add or remove anything from '최근 본
+  모임', which still sorts by `session_date`.
