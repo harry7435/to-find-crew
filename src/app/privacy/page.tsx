@@ -164,6 +164,7 @@ export default function PrivacyPage() {
         <ul className="list-disc space-y-1 pl-5">
           <li>로그인 없이 이용하는 &ldquo;게임 관리&rdquo; 기능의 참가자 명단, 코트 상태, 경기 기록 임시 저장</li>
           <li>게스트로 참가하거나 관전한 모임을 다시 찾아갈 수 있도록 하는 최근 본 모임 목록</li>
+          <li>&ldquo;내 모임&rdquo;을 최근에 연 순서로 보여 주기 위한 모임별 마지막 열람 시각</li>
           <li>
             내 차례 알림을 켠 모임과 선택한 참가자 이름 표시(알림 수신 정보 자체는 1항 마목에 따라 서버에 저장됩니다)
           </li>

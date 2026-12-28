@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { Player } from '@/hooks/useGameManager';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -29,6 +29,9 @@ import { useIsMobile } from '@/hooks/useIsMobile';
 
 export type AttendanceFilter = 'all' | 'attending' | 'absent';
 type SortOption = 'name' | 'wait' | 'game';
+
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_MOVE_TOLERANCE = 10;
 
 export type BulkAction = 'pin' | 'unpin' | 'rest' | 'resume' | 'ready' | 'unready' | 'attend' | 'unattend';
 
@@ -284,6 +287,13 @@ export default function PlayerList({
       return next;
     });
 
+  // 일괄 변경 뒤에는 선택을 비워, 다음 동작에서 이전 선택을 일일이 해제하지 않게 한다.
+  // 실패 시 각 보드 핸들러가 토스트로 알리므로 결과를 기다리지 않는다.
+  const applyBulkAction = (action: BulkAction, ids: string[], options?: { withUndo?: boolean }) => {
+    setSelectedIds(new Set());
+    void onBulkAction(action, ids, options);
+  };
+
   const handleCardKeyDown = (e: KeyboardEvent<HTMLDivElement>, id: string) => {
     // 카드 안 수정 버튼에서 올라온 키 입력은 무시한다
     if (e.target !== e.currentTarget) return;
@@ -331,7 +341,7 @@ export default function PlayerList({
               variant="outline"
               className="h-7 px-2 text-xs"
               onClick={() =>
-                onBulkAction(
+                applyBulkAction(
                   action,
                   selectedPlayers.map((p) => p.id),
                 )
@@ -344,6 +354,36 @@ export default function PlayerList({
         )}
       </div>
     ) : null;
+
+  // 모바일: 행을 꾹 누르면 선택 모드로 들어가며 그 선수를 고른다. 상태는 바꾸지 않으므로
+  // 스크롤 중 닿아도 사고가 나지 않게, 손가락이 조금이라도 움직이면 취소한다.
+  const longPressRef = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  const cancelLongPress = () => {
+    if (longPressRef.current) clearTimeout(longPressRef.current.timer);
+    longPressRef.current = null;
+  };
+  useEffect(() => cancelLongPress, []);
+  const longPressHandlers = (id: string) => ({
+    onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
+      if ((e.target as HTMLElement).closest('button')) return; // 연필 버튼은 제외
+      cancelLongPress();
+      const timer = setTimeout(() => {
+        longPressRef.current = null;
+        setSelectionMode(true);
+        setSelectedIds(new Set([id]));
+        navigator.vibrate?.(10);
+      }, LONG_PRESS_MS);
+      longPressRef.current = { timer, x: e.clientX, y: e.clientY };
+    },
+    onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
+      const start = longPressRef.current;
+      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > LONG_PRESS_MOVE_TOLERANCE) cancelLongPress();
+    },
+    onPointerUp: cancelLongPress,
+    onPointerCancel: cancelLongPress,
+    onPointerLeave: cancelLongPress,
+    onContextMenu: (e: MouseEvent) => e.preventDefault(),
+  });
 
   const exitSelectionMode = () => {
     setSelectionMode(false);
@@ -601,9 +641,15 @@ export default function PlayerList({
                   </div>
                 );
               }
-              // 행 자체는 눌러도 아무 일도 없다. 스크롤하다 닿아서 뭔가 바뀌는 사고를 막으려는 의도다.
+              // 행을 짧게 누르면 아무 일도 없다. 스크롤하다 닿아서 뭔가 바뀌는 사고를 막으려는 의도다.
+              // 꾹 누르면 선택 모드로 들어간다(상태는 바꾸지 않는다).
               return (
-                <div key={player.id} data-testid="player-row" className={`${rowClass} pl-4 pr-1`}>
+                <div
+                  key={player.id}
+                  data-testid="player-row"
+                  {...longPressHandlers(player.id)}
+                  className={`${rowClass} select-none pl-4 pr-1 [-webkit-touch-callout:none]`}
+                >
                   {rowBody(player)}
                   <button
                     type="button"
@@ -630,7 +676,7 @@ export default function PlayerList({
             <button
               type="button"
               disabled={!canRest}
-              onClick={() => onBulkAction('rest', selectedIdList, { withUndo: true })}
+              onClick={() => applyBulkAction('rest', selectedIdList, { withUndo: true })}
               className="h-12 flex-1 rounded-xl border border-gray-300 bg-white text-[15px] font-medium disabled:opacity-40"
             >
               휴식
@@ -638,7 +684,7 @@ export default function PlayerList({
             <button
               type="button"
               disabled={!canUnattend}
-              onClick={() => onBulkAction('unattend', selectedIdList, { withUndo: true })}
+              onClick={() => applyBulkAction('unattend', selectedIdList, { withUndo: true })}
               className="h-12 flex-1 rounded-xl border border-gray-300 bg-white text-[15px] font-medium disabled:opacity-40"
             >
               참석 해제
@@ -693,7 +739,7 @@ export default function PlayerList({
                     type="button"
                     onClick={() => {
                       setMoreOpen(false);
-                      onBulkAction(action, selectedIdList);
+                      applyBulkAction(action, selectedIdList);
                     }}
                     className="flex h-12 items-center gap-3 rounded-lg px-3 text-left text-[15px] active:bg-gray-100"
                   >

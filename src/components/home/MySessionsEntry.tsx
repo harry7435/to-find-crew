@@ -10,6 +10,7 @@ import { apiFetch } from '@/lib/api-fetch';
 import { recordApiFailure, reportError } from '@/lib/monitoring';
 import { supabase } from '@/lib/supabase';
 import { getFavoriteSessionIds } from '@/utils/guestFavorites';
+import { sortByRecentView } from '@/utils/sessionViews';
 
 interface HomeSession {
   id: string;
@@ -200,7 +201,8 @@ export default function MySessionsEntry() {
   }
 
   const mineIds = new Set(data.mine.map((s) => s.id));
-  const mine = pickActive(data.mine);
+  // 내 모임은 이 기기에서 최근 연 모임이 먼저 온다. 본 적 없는 모임은 날짜순으로 그 뒤에 둔다.
+  const mine = sortByRecentView(data.mine.filter((s) => s.status !== 'completed')).slice(0, MAX_ITEMS);
   const favorites = pickActive(data.favorites.filter((s) => !mineIds.has(s.id)));
 
   // 로그인 사용자는 진행 중인 모임이 없거나 조회에 실패해도 '내 모임' 입구를 유지한다.

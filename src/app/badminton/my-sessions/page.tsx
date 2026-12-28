@@ -9,6 +9,7 @@ import { ArrowLeft, Calendar, MapPin, Users, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api-fetch';
+import { sortByRecentView } from '@/utils/sessionViews';
 import { recordApiFailure } from '@/lib/monitoring';
 
 interface Session {
@@ -44,7 +45,8 @@ export default function MySessionsPage() {
           throw new Error(result.error || 'Failed to fetch sessions');
         }
 
-        setSessions(result.sessions);
+        // 이 기기에서 최근 연 모임이 먼저 온다(홈의 내 모임과 같은 순서)
+        setSessions(sortByRecentView(result.sessions as Session[]));
       } catch (error) {
         console.error('My sessions fetch error:', error);
         setError(error instanceof Error ? error.message : '모임 목록을 불러올 수 없습니다');

@@ -38,6 +38,7 @@ import { supabase } from '@/lib/supabase';
 import { createRealtimeStatusReporter, recordApiFailure, reportError } from '@/lib/monitoring';
 import { QRCodeSVG } from 'qrcode.react';
 import { addFavoriteSessionId } from '@/utils/guestFavorites';
+import { recordSessionView } from '@/utils/sessionViews';
 
 export default function SessionDetailPage() {
   const params = useParams();
@@ -112,6 +113,12 @@ export default function SessionDetailPage() {
     fetchSession();
     checkUserProfile();
   }, [fetchSession, checkUserProfile]);
+
+  // 역할과 관계없이 이 기기에서 연 시각을 남겨, 홈·내 모임 목록을 최근 본 순으로 정렬한다.
+  const loadedSessionId = session?.id;
+  useEffect(() => {
+    if (loadedSessionId) recordSessionView(loadedSessionId);
+  }, [loadedSessionId]);
 
   // 관전자(로그아웃 방문자, 또는 운영진·참가자가 아닌 로그인 사용자)로 현황판을 보면 이 기기의 '최근 본 모임'에
   // 자동 추가해 홈에서 바로 돌아올 수 있게 한다. 운영진·참가자는 홈의 '내 모임'에 이미 나오므로 넣지 않는다.
