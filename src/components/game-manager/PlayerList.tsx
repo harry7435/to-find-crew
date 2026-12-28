@@ -284,6 +284,13 @@ export default function PlayerList({
       return next;
     });
 
+  // 일괄 변경 뒤에는 선택을 비워, 다음 동작에서 이전 선택을 일일이 해제하지 않게 한다.
+  // 실패 시 각 보드 핸들러가 토스트로 알리므로 결과를 기다리지 않는다.
+  const applyBulkAction = (action: BulkAction, ids: string[], options?: { withUndo?: boolean }) => {
+    setSelectedIds(new Set());
+    void onBulkAction(action, ids, options);
+  };
+
   const handleCardKeyDown = (e: KeyboardEvent<HTMLDivElement>, id: string) => {
     // 카드 안 수정 버튼에서 올라온 키 입력은 무시한다
     if (e.target !== e.currentTarget) return;
@@ -331,7 +338,7 @@ export default function PlayerList({
               variant="outline"
               className="h-7 px-2 text-xs"
               onClick={() =>
-                onBulkAction(
+                applyBulkAction(
                   action,
                   selectedPlayers.map((p) => p.id),
                 )
@@ -630,7 +637,7 @@ export default function PlayerList({
             <button
               type="button"
               disabled={!canRest}
-              onClick={() => onBulkAction('rest', selectedIdList, { withUndo: true })}
+              onClick={() => applyBulkAction('rest', selectedIdList, { withUndo: true })}
               className="h-12 flex-1 rounded-xl border border-gray-300 bg-white text-[15px] font-medium disabled:opacity-40"
             >
               휴식
@@ -638,7 +645,7 @@ export default function PlayerList({
             <button
               type="button"
               disabled={!canUnattend}
-              onClick={() => onBulkAction('unattend', selectedIdList, { withUndo: true })}
+              onClick={() => applyBulkAction('unattend', selectedIdList, { withUndo: true })}
               className="h-12 flex-1 rounded-xl border border-gray-300 bg-white text-[15px] font-medium disabled:opacity-40"
             >
               참석 해제
@@ -693,7 +700,7 @@ export default function PlayerList({
                     type="button"
                     onClick={() => {
                       setMoreOpen(false);
-                      onBulkAction(action, selectedIdList);
+                      applyBulkAction(action, selectedIdList);
                     }}
                     className="flex h-12 items-center gap-3 rounded-lg px-3 text-left text-[15px] active:bg-gray-100"
                   >

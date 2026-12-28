@@ -684,12 +684,13 @@ test.describe('인원 풀 카드 다중 선택', () => {
     const a = pool(page).getByRole('checkbox', { name: '가' });
     const b = pool(page).getByRole('checkbox', { name: '나' });
 
-    // 가를 휴식으로 만든 뒤(선택은 유지된다)
+    // 가를 휴식으로 만든 뒤(바꾸고 나면 선택은 비워진다) 다시 고른다
     await a.click();
     await expect(rest).toBeVisible();
     await rest.click();
     await expect(a).toContainText('휴식중');
-    await expect(a).toHaveAttribute('aria-checked', 'true');
+    await expect(a).toHaveAttribute('aria-checked', 'false');
+    await a.click();
     // 전제: 휴식 선수만 고르면 게임 복귀만 보인다
     await expect(resume).toBeVisible();
     await expect(rest).toBeHidden();
@@ -729,6 +730,9 @@ test.describe('인원 풀 카드 다중 선택', () => {
     await expect(pool(page).getByRole('checkbox', { name: '가' })).toContainText('휴식중');
     await expect(pool(page).getByRole('checkbox', { name: '나' })).toContainText('휴식중');
     await expect(pool(page).getByRole('checkbox', { name: '다' })).not.toContainText('휴식중');
+    // 바꾼 뒤에는 선택이 비워져 다음 동작을 처음부터 고를 수 있다
+    await expect(pool(page).getByRole('checkbox', { checked: true })).toHaveCount(0);
+    await expect(bulkBar(page)).toBeHidden();
   });
 
   test('수정 모달의 삭제로 선수를 지운다 (카드에는 삭제 버튼이 없다)', async ({ page }) => {
@@ -945,8 +949,12 @@ test.describe('모바일 운영 흐름', () => {
     await expect(page.getByRole('checkbox', { name: '가' })).toContainText('휴식중');
     await page.getByText('1명을 휴식으로 바꿨습니다').click(); // 토스트를 닫아 되돌리기 버튼을 하나만 남긴다
     await expect(undo).toHaveCount(0);
+    // 바꾼 뒤 선택은 비워지고 선택 모드는 그대로다
+    await expect(page.getByText('0명 선택됨')).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: '가' })).toHaveAttribute('aria-checked', 'false');
 
     // 가(휴식) + 나(쉬는 중)를 참석 해제 — 확인 창 없이 바로 적용된다
+    await page.getByRole('checkbox', { name: '가' }).click();
     await page.getByRole('checkbox', { name: '나' }).click();
     await expect(page.getByText('2명 선택됨')).toBeVisible();
     await expect(page.getByRole('checkbox')).toHaveCount(4);
@@ -1206,6 +1214,8 @@ test.describe('모바일 운영 흐름', () => {
     await expect(page.getByText('4명을 휴식으로 바꿨습니다')).toBeVisible();
     await expect(page.getByRole('checkbox', { name: '가' })).toContainText('휴식중');
     // 5초 안에 게임 복귀 → 팀 뽑기 → 대기열 (체험판은 상태를 그대로 저장하므로 되돌리면 이중 배정이 된다)
+    // 휴식으로 바꾸며 선택이 비워졌으니 다시 고른다
+    await page.getByRole('button', { name: '전체 선택' }).click();
     await bar(page).getByRole('button', { name: '더보기' }).click();
     await page.getByRole('button', { name: '게임 복귀' }).click();
     await page.getByRole('button', { name: '완료', exact: true }).click();
