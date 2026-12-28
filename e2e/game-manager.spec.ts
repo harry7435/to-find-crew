@@ -911,15 +911,15 @@ test.describe('모바일 운영 흐름', () => {
   const bar = (page: Page) => page.getByRole('region', { name: '선택한 선수 일괄 변경' });
   const rowOf = (page: Page, name: string) => page.getByTestId('player-row').filter({ hasText: name });
 
-  test('행을 눌러도 아무 일도 없고, 연필 버튼만 수정 창을 연다', async ({ page }) => {
+  test('행을 짧게 누르면 아무 일도 없고, 연필 버튼만 수정 창을 연다', async ({ page }) => {
     await registerPlayers(page, ['가', '나']);
     // 전제: 선택 모드가 아니고 행 2개가 보인다
     await expect(page.getByTestId('player-row')).toHaveCount(2);
     await expect(page.getByRole('button', { name: '완료', exact: true })).toHaveCount(0);
 
-    // 이름 쪽을 눌러도, 오래 눌러도 아무것도 열리거나 선택되지 않는다
+    // 이름 쪽을 짧게 눌러도 아무것도 열리거나 선택되지 않는다
     await rowOf(page, '가').getByText('가', { exact: true }).click();
-    await rowOf(page, '가').click({ delay: 800 });
+    await rowOf(page, '가').click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('checkbox')).toHaveCount(0);
     await expect(bar(page)).toHaveCount(0);
@@ -935,6 +935,46 @@ test.describe('모바일 운영 흐름', () => {
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
     await expect(dialog.locator('input').first()).toHaveValue('가');
+  });
+
+  test('행을 꾹 누르면 선택 모드가 열리며 그 선수가 골라진다', async ({ page }) => {
+    await registerPlayers(page, ['가', '나']);
+    // 전제: 선택 모드가 아니다
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+
+    await rowOf(page, '가').click({ delay: 800 });
+    await expect(page.getByText('1명 선택됨')).toBeVisible();
+    // 손을 뗄 때의 click이 선택을 다시 풀지 않는다
+    await expect(page.getByRole('checkbox', { name: '가' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('checkbox', { name: '나' })).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // 이후 짧게 누르면 평소처럼 고르고 푼다
+    await page.getByRole('checkbox', { name: '나' }).click();
+    await expect(page.getByText('2명 선택됨')).toBeVisible();
+  });
+
+  test('누른 채로 손가락을 움직이면(스크롤) 선택 모드가 열리지 않는다', async ({ page }) => {
+    await registerPlayers(page, ['가', '나']);
+    const box = (await rowOf(page, '가').boundingBox())!;
+    const x = box.x + box.width / 3;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    // 행 안에서만 움직인다(행 밖으로 나가 취소되는 경우와 구분하려고)
+    expect(box.height / 2).toBeGreaterThan(15);
+    await page.mouse.move(x, y + 15, { steps: 3 });
+    await page.waitForTimeout(800);
+    await page.mouse.up();
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+
+    // 대조군: 같은 자리를 움직이지 않고 누르고 있으면 열린다
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.waitForTimeout(800);
+    await page.mouse.up();
+    await expect(page.getByText('1명 선택됨')).toBeVisible();
   });
 
   test('선택 모드에서 참석 해제하면 바로 적용되고, 되돌리기로 이전 상태까지 복원된다', async ({ page }) => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { Player } from '@/hooks/useGameManager';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -29,6 +29,9 @@ import { useIsMobile } from '@/hooks/useIsMobile';
 
 export type AttendanceFilter = 'all' | 'attending' | 'absent';
 type SortOption = 'name' | 'wait' | 'game';
+
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_MOVE_TOLERANCE = 10;
 
 export type BulkAction = 'pin' | 'unpin' | 'rest' | 'resume' | 'ready' | 'unready' | 'attend' | 'unattend';
 
@@ -352,6 +355,36 @@ export default function PlayerList({
       </div>
     ) : null;
 
+  // 모바일: 행을 꾹 누르면 선택 모드로 들어가며 그 선수를 고른다. 상태는 바꾸지 않으므로
+  // 스크롤 중 닿아도 사고가 나지 않게, 손가락이 조금이라도 움직이면 취소한다.
+  const longPressRef = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  const cancelLongPress = () => {
+    if (longPressRef.current) clearTimeout(longPressRef.current.timer);
+    longPressRef.current = null;
+  };
+  useEffect(() => cancelLongPress, []);
+  const longPressHandlers = (id: string) => ({
+    onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
+      if ((e.target as HTMLElement).closest('button')) return; // 연필 버튼은 제외
+      cancelLongPress();
+      const timer = setTimeout(() => {
+        longPressRef.current = null;
+        setSelectionMode(true);
+        setSelectedIds(new Set([id]));
+        navigator.vibrate?.(10);
+      }, LONG_PRESS_MS);
+      longPressRef.current = { timer, x: e.clientX, y: e.clientY };
+    },
+    onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
+      const start = longPressRef.current;
+      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > LONG_PRESS_MOVE_TOLERANCE) cancelLongPress();
+    },
+    onPointerUp: cancelLongPress,
+    onPointerCancel: cancelLongPress,
+    onPointerLeave: cancelLongPress,
+    onContextMenu: (e: MouseEvent) => e.preventDefault(),
+  });
+
   const exitSelectionMode = () => {
     setSelectionMode(false);
     setSelectedIds(new Set());
@@ -608,9 +641,15 @@ export default function PlayerList({
                   </div>
                 );
               }
-              // 행 자체는 눌러도 아무 일도 없다. 스크롤하다 닿아서 뭔가 바뀌는 사고를 막으려는 의도다.
+              // 행을 짧게 누르면 아무 일도 없다. 스크롤하다 닿아서 뭔가 바뀌는 사고를 막으려는 의도다.
+              // 꾹 누르면 선택 모드로 들어간다(상태는 바꾸지 않는다).
               return (
-                <div key={player.id} data-testid="player-row" className={`${rowClass} pl-4 pr-1`}>
+                <div
+                  key={player.id}
+                  data-testid="player-row"
+                  {...longPressHandlers(player.id)}
+                  className={`${rowClass} select-none pl-4 pr-1 [-webkit-touch-callout:none]`}
+                >
                   {rowBody(player)}
                   <button
                     type="button"
