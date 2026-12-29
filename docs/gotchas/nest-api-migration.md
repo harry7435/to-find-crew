@@ -19,6 +19,8 @@ Next API routes를 하나씩 `server/`(NestJS + Prisma)로 옮기는 중이다. 
   `pnpm-workspace.yaml` 때문에 `server/`의 의존성(Prisma, Nest)까지 Vercel 빌드에 설치된다.
 - `rewrites()`가 **배열**을 반환하면 `afterFiles`로 처리되어, 같은 경로의 `route.ts`가 먼저 응답하고 rewrite는 조용히
   무시된다. 에러도 없다. 반드시 `{ beforeFiles: [...] }`에 넣는다.
+- **서버 PR을 먼저 머지·배포하고, rewrite와 `apiFetch` 전환은 다음 PR로 머지한다.** 한 PR로 합치면 Vercel과 EC2 배포가
+  동시에 시작돼, Vercel이 먼저 끝나는 동안 새 경로가 Nest에서 404가 난다.
 - 확인은 응답 헤더 `X-Served-By: nest`로 한다(Nest가 모든 응답에 붙인다). Network 탭의 URL은 rewrite여도 그대로라
   출처를 알 수 없다.
 
@@ -47,6 +49,8 @@ Next API routes를 하나씩 `server/`(NestJS + Prisma)로 옮기는 중이다. 
 
 - 기존 라우트와 JSON 모양을 맞춘다. 차이 하나는 알고 간다: 날짜가 PostgREST의 `+00:00`(마이크로초) 대신
   `.000Z`로 직렬화된다. 같은 시각으로 파싱되지만 문자열 비교하는 코드가 있으면 깨진다.
+- Nest의 POST 기본 상태 코드는 201이다. 기존 라우트가 200이면 `@HttpCode(200)`을 붙인다.
+- 에러 본문은 `{ error: string }`을 유지한다. DTO 검증 실패도 `main.ts`의 `exceptionFactory`가 이 모양으로 바꾼다.
 - Express 기본 ETag/`X-Powered-By`는 끄고 `Cache-Control: no-store`를 붙인다(`server/src/main.ts`).
 
 ## Prisma와 env
