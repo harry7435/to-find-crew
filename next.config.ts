@@ -24,6 +24,10 @@ const nextConfig: NextConfig = {
           source: '/api/badminton/sessions/my-sessions',
           destination: `${NEST_API_URL}/api/badminton/sessions/my-sessions`,
         },
+        {
+          source: '/api/badminton/sessions/leave',
+          destination: `${NEST_API_URL}/api/badminton/sessions/leave`,
+        },
       ],
       afterFiles: [],
       fallback: [],
